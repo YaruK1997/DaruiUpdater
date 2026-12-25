@@ -1,0 +1,26 @@
+# Workflow-for-Agent generated ignores
+.scratch/
+.worktrees/
+*.log
+.vscode/
+
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# DaruiUpdater runtime & local secrets
+.runtime/
+media_inbox/
+config/known_handles.local.yaml
+config/settings.yaml
+.env
+.env.*
+!.env.example
+.DS_Store
