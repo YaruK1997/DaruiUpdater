@@ -1,0 +1,60 @@
+"""Composite search providers package (FR-05, §4.7)."""
+
+from darui.providers.base import (
+    DEFAULT_CACHE_TTL_SECONDS,
+    MAX_QUERY_LENGTH,
+    SOURCE_TAGS,
+    SearchItem,
+    SearchProvider,
+    SearchResponse,
+    SearchScope,
+    SearchSource,
+    SearchStatus,
+    build_cache_key,
+    clamp_score,
+    dedupe_and_sort_items,
+    format_search_label,
+    normalize_search_query,
+    read_search_cache,
+    wratio_score,
+    write_search_cache,
+)
+from darui.providers.composite import CompositeSearchProvider
+from darui.providers.external_wiki import ExternalWikiProvider, USER_AGENT
+from darui.providers.ig_funnel import (
+    IgCdpSearchBackend,
+    IgFunnelProvider,
+    PlaywrightIgCdpBackend,
+    load_ig_selectors,
+    parse_dom_search_entries,
+    parse_topsearch_payload,
+)
+
+__all__ = [
+    "CompositeSearchProvider",
+    "DEFAULT_CACHE_TTL_SECONDS",
+    "ExternalWikiProvider",
+    "IgCdpSearchBackend",
+    "IgFunnelProvider",
+    "MAX_QUERY_LENGTH",
+    "PlaywrightIgCdpBackend",
+    "SOURCE_TAGS",
+    "SearchItem",
+    "SearchProvider",
+    "SearchResponse",
+    "SearchScope",
+    "SearchSource",
+    "SearchStatus",
+    "USER_AGENT",
+    "build_cache_key",
+    "clamp_score",
+    "dedupe_and_sort_items",
+    "format_search_label",
+    "load_ig_selectors",
+    "normalize_search_query",
+    "parse_dom_search_entries",
+    "parse_topsearch_payload",
+    "read_search_cache",
+    "wratio_score",
+    "write_search_cache",
+]
