@@ -1,0 +1,229 @@
+# Externalized EN / ZH-TW / JA Instagram Web DOM selectors.
+# Ported from local-agent-up/src/platforms/instagram.py and aligned with docs/01_spec.md §4.6.
+locales: ["en", "zh-TW", "ja"]
+health_probe_keys: ["search_input", "create_button", "profile_not_found_texts"]
+
+selectors:
+  search_nav:
+    - 'a[aria-label="検索"]'
+    - '[role="link"][aria-label="検索"]'
+    - '[role="link"]:has(svg[aria-label="検索"])'
+    - 'svg[aria-label="検索"]'
+    - 'a[aria-label="Search"]'
+    - 'a[aria-label="搜尋"]'
+    - 'svg[aria-label="Search"]'
+    - 'svg[aria-label="搜尋"]'
+
+  search_input:
+    - 'input[aria-label="Search input"]'
+    - 'input[aria-label="搜尋輸入"]'
+    - 'input[aria-label="検索入力"]'
+    - 'input[aria-label*="Search input" i]'
+    - 'input[aria-label*="検索語句"]'
+    - 'input[placeholder*="Search" i]'
+    - 'input[placeholder*="搜尋"]'
+    - 'input[placeholder*="検索"]'
+    - 'input[type="search"]'
+
+  search_result_items:
+    - 'div[role="none"] a[href^="/"]'
+    - 'a[role="link"][href^="/"]'
+    - '[role="listbox"] [role="option"]'
+
+  create_button:
+    - 'svg[aria-label="New post"]'
+    - 'svg[aria-label="新貼文"]'
+    - 'svg[aria-label="新規投稿"]'
+    - 'svg[aria-label="新しい投稿"]'
+    - 'a[aria-label="投稿"]'
+    - '[role="link"][aria-label="投稿"]'
+    - '[role="link"]:has(svg[aria-label="投稿"])'
+    - 'svg[aria-label="投稿"]'
+    - 'button:has-text("Create")'
+    - 'button:has-text("建立")'
+    - 'button:has-text("作成")'
+    - '[aria-label="Create"]'
+    - '[aria-label="建立"]'
+    - '[aria-label="作成"]'
+
+  post_submenu:
+    - '[role="menu"] [role="menuitem"]:text-is("Post")'
+    - '[role="menu"] [role="menuitem"]:text-is("貼文")'
+    - '[role="menu"] [role="menuitem"]:text-is("投稿")'
+    - '[role="menuitem"]:text-is("Post")'
+    - '[role="menuitem"]:text-is("貼文")'
+    - '[role="menuitem"]:text-is("投稿")'
+
+  file_input:
+    - 'input[type="file"]'
+
+  crop_button:
+    - 'button:has-text("Select crop")'
+    - 'button:has-text("選擇裁切比例")'
+    - 'button:has-text("裁切")'
+    - 'button:has-text("切り抜きを選択")'
+    - 'button:has-text("サイズを選択")'
+    - '[aria-label="Select crop"]'
+    - '[aria-label="選擇裁切比例"]'
+    - '[aria-label="切り抜きを選択"]'
+
+  next_button:
+    - 'button:has-text("Next")'
+    - 'button:has-text("下一步")'
+    - 'button:has-text("次へ")'
+    - '[role="button"]:has-text("Next")'
+    - '[role="button"]:has-text("下一步")'
+    - '[role="button"]:has-text("次へ")'
+
+  caption_input:
+    - 'div[role="textbox"][aria-label*="caption" i]'
+    - 'div[role="textbox"][aria-label*="說明文字"]'
+    - 'div[role="textbox"][aria-label*="キャプションを入力"]'
+    - 'div[role="textbox"][aria-label*="キャプション"]'
+    - 'div[contenteditable="true"][role="textbox"]'
+    - 'textarea[aria-label*="caption" i]'
+    - 'textarea[aria-label*="說明文字"]'
+    - 'textarea[aria-label*="キャプション"]'
+
+  location_input:
+    - 'input[name="creation-location-input"]'
+    - 'input[placeholder*="location" i]'
+    - 'input[placeholder*="地點"]'
+    - 'input[placeholder*="場所"]'
+    - 'input[aria-label*="場所"]'
+
+  tag_people_button:
+    - 'button:has-text("Tag people")'
+    - 'button:has-text("標註用戶")'
+    - 'button:has-text("標註人物")'
+    - 'button:has-text("タグ付け")'
+
+  tag_input:
+    - 'input[placeholder*="Search"]'
+    - 'input[placeholder*="搜尋"]'
+    - 'input[placeholder*="検索"]'
+    - 'input[placeholder*="Tag people" i]'
+    - 'input[placeholder*="標註人名"]'
+    - 'input[placeholder*="人をタグ付け"]'
+    - 'input[aria-label*="Search" i]'
+    - 'input[aria-label*="搜尋"]'
+    - 'input[aria-label*="検索"]'
+    - 'input[type="search"]'
+
+  collaborator_button:
+    - 'button:has-text("Add collaborators")'
+    - 'button:has-text("Invite collaborator")'
+    - 'button:has-text("Invite collaborators")'
+    - 'button:has-text("新增協作者")'
+    - 'button:has-text("邀請協作者")'
+    - 'button:has-text("共同投稿者")'
+    - 'button:has-text("コラボレーターを招待")'
+    - 'button:has-text("コラボレーター")'
+
+  collaborator_input:
+    - 'input[name="collaborator"]'
+    - 'input[placeholder*="Add collaborators"]'
+    - 'input[placeholder*="新增協作者"]'
+    - 'input[placeholder*="collaborator" i]'
+    - 'input[aria-label*="collaborator" i]'
+    - 'input[placeholder*="コラボレーター"]'
+    - 'input[aria-label*="コラボレーター"]'
+    - 'input[placeholder*="共同投稿者"]'
+    - 'input[aria-label*="共同投稿者"]'
+    - 'input[placeholder*="協作者"]'
+    - 'input[aria-label*="協作者"]'
+
+  collaborator_done_button:
+    - 'button:text-is("Done")'
+    - 'button:text-is("完成")'
+    - 'button:text-is("完了")'
+
+  mention_options:
+    - 'div[role="listbox"] [role="option"]'
+    - '[role="dialog"] [role="option"]'
+    - 'ul[role="listbox"] li'
+    - 'div[role="dialog"] ul li button'
+    - '[role="menu"] [role="menuitem"]'
+
+  advanced_settings:
+    - 'button:has-text("Advanced settings")'
+    - 'button:has-text("進階設定")'
+    - 'button:has-text("詳細設定")'
+    - '[role="button"]:has-text("Advanced settings")'
+    - '[role="button"]:has-text("進階設定")'
+    - '[role="button"]:has-text("詳細設定")'
+
+  schedule_toggle:
+    - 'input[type="checkbox"][aria-label*="Schedule"]'
+    - 'input[type="checkbox"][aria-label*="排程"]'
+    - 'input[type="checkbox"][aria-label*="この投稿を予約する"]'
+    - '[role="switch"][aria-label*="Schedule this post" i]'
+    - '[role="switch"][aria-label*="排程這則貼文"]'
+    - '[role="switch"][aria-label*="この投稿を予約する"]'
+    - 'button[role="switch"]:has-text("Schedule this post")'
+    - 'button[role="switch"]:has-text("排程這則貼文")'
+    - 'button[role="switch"]:has-text("この投稿を予約する")'
+    - 'button[role="switch"]:has-text("日時指定")'
+    - 'label:has-text("Schedule this post")'
+    - 'label:has-text("排程這則貼文")'
+    - 'label:has-text("この投稿を予約する")'
+    - 'label:has-text("日時指定")'
+
+  schedule_datetime:
+    - 'input[type="date"]'
+    - 'input[type="time"]'
+    - 'input[aria-label*="date" i]'
+    - 'input[aria-label*="日期"]'
+    - 'input[aria-label*="time" i]'
+    - 'input[aria-label*="時間"]'
+    - 'input[aria-label*="時刻"]'
+
+  schedule_button:
+    - 'button:text-is("Schedule")'
+    - 'button:text-is("排程")'
+    - 'button:text-is("スケジュール")'
+    - 'button:text-is("予約投稿")'
+    - '[role="button"]:has-text("Schedule")'
+    - '[role="button"]:has-text("排程")'
+    - '[role="button"]:has-text("スケジュール")'
+    - '[role="button"]:has-text("予約投稿")'
+
+  share_button:
+    - 'div[role="button"]:has-text("Share")'
+    - 'div[role="button"]:has-text("分享")'
+    - 'div[role="button"]:has-text("シェア")'
+    - 'button:has-text("Share")'
+    - 'button:has-text("分享")'
+    - 'button:has-text("シェア")'
+
+  publish_success_toast:
+    - 'text="Your post has been shared."'
+    - 'text="已分享你的貼文。"'
+    - 'text="投稿がシェアされました。"'
+    - 'text=/Your post has been shared/i'
+    - 'text=/Your reel has been shared/i'
+    - 'text=/已分享你的貼文/'
+    - 'text=/已分享你的連續短片/'
+    - 'text=/投稿がシェアされました/'
+    - 'text=/リール動画がシェアされました/'
+    - 'text=/シェアされました/'
+
+  schedule_success_toast:
+    - 'text=/Your post has been scheduled/i'
+    - 'text=/Your reel has been scheduled/i'
+    - 'text=/Post scheduled/i'
+    - 'text=/已排程你的貼文/'
+    - 'text=/已排程你的連續短片/'
+    - 'text=/已排程貼文/'
+    - 'text=/投稿が予約されました/'
+    - 'text=/リール動画が予約されました/'
+    - 'text=/予約されました/'
+
+  profile_not_found_texts:
+    - "Sorry, this page isn't available."
+    - "很抱歉，此頁面無法使用。"
+    - "このページはご利用いただけません。"
+    - "page isn't available"
+    - "profile isn't available"
+    - "此頁面無法使用"
+    - "リンクに問題があるか、ページが削除された可能性があります"

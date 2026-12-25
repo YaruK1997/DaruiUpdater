@@ -1,0 +1,22 @@
+# Example known cosplayer Instagram handle memory (ported from local-agent-up, updated to §4.6 schema).
+# Copy this file to `config/known_handles.local.yaml` (gitignored) and restrict permissions:
+#   chmod 600 config/known_handles.local.yaml
+# Set `paths.known_handles_path` in `config/settings.yaml` if stored elsewhere.
+# Do NOT commit real personal handles to Git.
+
+handles:
+  - handle: "example_coser_a"
+    aliases: ["範例角色A", "sample_a"]
+    default_hashtags: []
+    updated_at_utc: "2026-12-25T12:00:00Z"
+
+  - handle: "example_coser_b"
+    aliases: ["Coser B", "sample_b"]
+    default_hashtags: []
+    updated_at_utc: "2026-12-25T12:00:00Z"
+
+work_character_history:
+  works:
+    - "Example Work Title"
+  characters:
+    - "Example Character"

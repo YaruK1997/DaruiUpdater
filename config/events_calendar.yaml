@@ -1,0 +1,181 @@
+# Event calendar cross-verification table (ported from local-agent-up).
+# Day keys are integers matching PostPayload.day_num; exif_max_day_diff sets allowed EXIF date delta.
+schema_version: "1.0"
+timezone: "Asia/Taipei"
+exif_max_day_diff: 1
+
+events:
+  # --- Fancy Frontier (FF) ---
+  FF46:
+    name: "Fancy Frontier 46"
+    series: "FF"
+    aliases: ["ff46"]
+    days:
+      1: "2026-02-06"
+      2: "2026-02-07"
+      3: "2026-02-08"
+
+  FF47:
+    name: "Fancy Frontier 47"
+    series: "FF"
+    aliases: ["ff47"]
+    days:
+      1: "2026-08-21"
+      2: "2026-08-22"
+      3: "2026-08-23"
+
+  FF48:
+    name: "Fancy Frontier 48"
+    series: "FF"
+    aliases: ["ff48"]
+    days:
+      1: "2027-02-05"
+      2: "2027-02-06"
+      3: "2027-02-07"
+
+  # --- Comic World Taiwan (CWT / CWT-T / CWT-K) ---
+  CWT68:
+    name: "Comic World Taiwan 68"
+    series: "CWT"
+    aliases: ["cwt68", "cwt_68"]
+    days:
+      1: "2024-12-14"
+      2: "2024-12-15"
+
+  CWT69:
+    name: "Comic World Taiwan 69"
+    series: "CWT"
+    aliases: ["cwt69", "cwt_69"]
+    days:
+      1: "2025-02-08"
+      2: "2025-02-09"
+
+  CWT72:
+    name: "Comic World Taiwan 72 (Taipei)"
+    series: "CWT"
+    aliases: ["cwt72", "cwt_72"]
+    days:
+      1: "2026-02-21"
+      2: "2026-02-22"
+
+  CWT73:
+    name: "Comic World Taiwan 73 (Taipei)"
+    series: "CWT"
+    aliases: ["cwt73", "cwt_73"]
+    days:
+      1: "2026-08-08"
+      2: "2026-08-09"
+
+  CWT74:
+    name: "Comic World Taiwan 74 (Taipei)"
+    series: "CWT"
+    aliases: ["cwt74", "cwt_74"]
+    days:
+      1: "2026-12-12"
+      2: "2026-12-13"
+
+  CWTT35:
+    name: "Comic World Taiwan T35 (Taichung)"
+    series: "CWT"
+    aliases: ["cwtt35", "cwt_t35"]
+    days:
+      1: "2026-02-28"
+
+  CWTT36:
+    name: "Comic World Taiwan T36 (Taichung)"
+    series: "CWT"
+    aliases: ["cwtt36", "cwt_t36"]
+    days:
+      1: "2026-08-29"
+      2: "2026-08-30"
+
+  CWTK50:
+    name: "Comic World Taiwan K50 (Kaohsiung)"
+    series: "CWT"
+    aliases: ["cwtk50", "cwt_k50"]
+    days:
+      1: "2026-03-07"
+      2: "2026-03-08"
+
+  CWTK51:
+    name: "Comic World Taiwan K51 (Kaohsiung)"
+    series: "CWT"
+    aliases: ["cwtk51", "cwt_k51"]
+    days:
+      1: "2026-09-05"
+      2: "2026-09-06"
+
+  # --- Petit Fancy (PF) ---
+  PF41:
+    name: "Petit Fancy 41"
+    series: "PF"
+    aliases: ["pf41"]
+    days:
+      1: "2024-11-02"
+      2: "2024-11-03"
+
+  PF42:
+    name: "Petit Fancy 42"
+    series: "PF"
+    aliases: ["pf42"]
+    days:
+      1: "2025-11-01"
+      2: "2025-11-02"
+
+  PF44:
+    name: "Petit Fancy 44"
+    series: "PF"
+    aliases: ["pf44"]
+    days:
+      1: "2026-05-16"
+      2: "2026-05-17"
+
+  PF45:
+    name: "Petit Fancy 45"
+    series: "PF"
+    aliases: ["pf45"]
+    days:
+      1: "2026-11-07"
+      2: "2026-11-08"
+
+  # --- Cosplay Comic Festival (CCF) ---
+  CCF05:
+    name: "Cosplay Comic Festival 05 (Taichung)"
+    series: "CCF"
+    aliases: ["ccf05", "ccf5"]
+    days:
+      1: "2026-01-31"
+      2: "2026-02-01"
+
+  CCF06:
+    name: "Cosplay Comic Festival 06 (Kaohsiung)"
+    series: "CCF"
+    aliases: ["ccf06", "ccf6"]
+    days:
+      1: "2026-04-04"
+      2: "2026-04-05"
+
+  CCF07:
+    name: "Cosplay Comic Festival 07 (Taichung)"
+    series: "CCF"
+    aliases: ["ccf07", "ccf7"]
+    days:
+      1: "2026-07-04"
+      2: "2026-07-05"
+
+  CCF08:
+    name: "Cosplay Comic Festival 08 (Taipei)"
+    series: "CCF"
+    aliases: ["ccf08", "ccf8"]
+    days:
+      1: "2026-10-09"
+      2: "2026-10-10"
+      3: "2026-10-11"
+
+  CCF09:
+    name: "Cosplay Comic Festival 09 (Taichung)"
+    series: "CCF"
+    aliases: ["ccf09", "ccf9"]
+    days:
+      1: "2026-12-25"
+      2: "2026-12-26"
