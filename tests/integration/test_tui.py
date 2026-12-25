@@ -1,0 +1,846 @@
+"""Textual Pilot integration tests for DaruiUpdater 4-view TUI (FR-10).
+
+Covers: AC-36, AC-37, AC-38, EC-56..EC-62, NFR-03, NFR-08.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import hashlib
+import json
+import os
+import stat
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from textual.widgets import Checkbox, ContentSwitcher, DataTable, Input, OptionList, Static
+
+from darui.core.exif_reader import ExifSummary
+from darui.core.inbox_scanner import InboxBatch
+from darui.core.schemas import ExecutionOptions, PostPayload
+from darui.execution.router import stage_job
+from darui.providers.base import SearchItem, SearchResponse, SearchScope
+from darui.storage.db import connect_db, init_db
+from darui.storage.history import record_publish
+from darui.storage.temp_storage import StorageHealth
+from darui.tui.app import (
+    DaruiApp,
+    HelpModal,
+    IgSearchModal,
+    StageResultModal,
+    draft_path_for_batch,
+    load_draft,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CALENDAR_PATH = REPO_ROOT / "config" / "events_calendar.yaml"
+TEMPLATES_DIR = REPO_ROOT / "templates"
+SELECTORS_PATH = REPO_ROOT / "config" / "ig_selectors.yaml"
+
+
+def _make_media(tmp_path: Path, batch_name: str = "CWT74_Day1_Alice", count: int = 1) -> list[Path]:
+    folder = tmp_path / "media_inbox" / batch_name
+    folder.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for idx in range(count):
+        img = folder / f"img_{idx:02d}.jpg"
+        img.write_bytes(b"\xff\xd8\xff\xe0" + f"fake-{idx}".encode("utf-8"))
+        paths.append(img)
+    return paths
+
+
+def _make_batch(
+    batch_id: str,
+    media_paths: list[Path],
+    *,
+    coser_handle: str | None = "alice_cos",
+    event_code: str = "CWT74",
+    day_num: int = 1,
+    year: int = 2026,
+    month_abbr: str = "Dec.",
+    day: int = 12,
+    extra_hashtags: list[str] | None = None,
+    work_name: str | None = "Frieren",
+    character_name: str | None = "Frieren",
+    already_posted: bool = False,
+    warnings: list[str] | None = None,
+    errors: list[dict[str, str]] | None = None,
+    exif_date: dt.date | None = None,
+) -> InboxBatch:
+    merged: dict[str, Any] = {
+        "template_id": "ig_cosplay_event_v1",
+        "coser_handle": coser_handle,
+        "year": year,
+        "month_abbr": month_abbr,
+        "day": day,
+        "event_code": event_code,
+        "day_num": day_num,
+        "work_name": work_name,
+        "character_name": character_name,
+        "extra_hashtags": list(extra_hashtags) if extra_hashtags is not None else [],
+        "collaborator": "yaru_tsukumo",
+        "photo_tag_scope": "first",
+        "schedule_mode": "local_queue",
+        "aspect_ratio": "original",
+    }
+    target_date = exif_date if exif_date is not None else dt.date(year, 12, day)
+    per_file = {p.name: target_date for p in media_paths}
+    fp = hashlib.sha256(batch_id.encode("utf-8")).hexdigest()
+    req_prompts = [k for k in ("coser_handle",) if not merged.get(k)]
+    return InboxBatch(
+        batch_id=batch_id,
+        media_paths=media_paths,
+        fingerprint_sha256=fp,
+        exif_summary=ExifSummary(
+            shot_date=target_date,
+            shot_date_min=target_date,
+            shot_date_max=target_date,
+            per_file_dates=per_file,
+            orientations={"portrait"},
+        ),
+        query_tokens=["Alice", "愛麗絲"],
+        warnings=list(warnings or []),
+        errors=list(errors or []),
+        merged_fields=merged,
+        already_posted=already_posted,
+        required_prompts=req_prompts,
+        is_blocked=bool(errors),
+    )
+
+
+class _StubSearchProvider:
+    def __init__(self, responses: dict[SearchScope, SearchResponse]) -> None:
+        self._responses = responses
+        self.calls: list[tuple[str, SearchScope]] = []
+
+    async def search(
+        self,
+        query: str,
+        scope: SearchScope,
+        *,
+        expand_remote: bool = False,
+    ) -> SearchResponse:
+        self.calls.append((query, scope))
+        return self._responses.get(scope, SearchResponse(status="ok", items=[]))
+
+
+class _ControlledTimer:
+    """Deterministic fake clock/sleep registry for AC-37 / NFR-03 debounce tests."""
+
+    def __init__(self) -> None:
+        self.now: float = 0.0
+        self._waiters: list[tuple[float, asyncio.Future[None]]] = []
+
+    async def sleep(self, delay: float) -> None:
+        target = self.now + max(0.0, delay)
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[None] = loop.create_future()
+        self._waiters.append((target, fut))
+        try:
+            await fut
+        except asyncio.CancelledError:
+            self._waiters = [(t, f) for t, f in self._waiters if f is not fut]
+            raise
+
+    async def advance(self, delta: float) -> None:
+        self.now += delta
+        ready = [(t, f) for t, f in self._waiters if t <= self.now + 1e-9]
+        self._waiters = [(t, f) for t, f in self._waiters if t > self.now + 1e-9]
+        for _t, fut in ready:
+            if not fut.done():
+                fut.set_result(None)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+
+class _FakeStorage:
+    async def upload(self, local_path: Path, object_key: str) -> Any:
+        raise NotImplementedError
+
+    async def delete(self, object_key: str) -> None:
+        return None
+
+    async def health_check(self) -> StorageHealth:
+        return StorageHealth(backend="local_mock", ok=True, publishable=False, detail="mock ok")
+
+
+def _count_rows(db_path: Path, table: str) -> int:
+    if not db_path.is_file():
+        return 0
+    conn = connect_db(db_path)
+    try:
+        row = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()
+        return int(row["c"]) if row else 0
+    finally:
+        conn.close()
+
+
+def _widget_text(widget: Static) -> str:
+    return str(widget.render())
+
+
+def _base_app(
+    tmp_path: Path,
+    *,
+    batches: list[InboxBatch] | None = None,
+    search_provider: Any | None = None,
+    sleep_fn: Any = asyncio.sleep,
+    cdp_health_probe: Any | None = None,
+    selector_probe: Any | None = None,
+) -> DaruiApp:
+    runtime = tmp_path / ".runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    db_path = runtime / "darui.db"
+    init_db(db_path)
+    inbox_dir = tmp_path / "media_inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+    return DaruiApp(
+        inbox_dir=inbox_dir,
+        runtime_dir=runtime,
+        db_path=db_path,
+        calendar_path=CALENDAR_PATH,
+        templates_dir=TEMPLATES_DIR,
+        known_handles_path=tmp_path / "config" / "known_handles.local.yaml",
+        selectors_path=SELECTORS_PATH,
+        token_path=runtime / "ig_api_token.json",
+        launch_agents_dir=tmp_path / "LaunchAgents",
+        storage=_FakeStorage(),
+        search_provider=search_provider,
+        sleep_fn=sleep_fn,
+        cdp_health_probe=cdp_health_probe,
+        selector_probe=selector_probe,
+        batches=batches,
+    )
+
+
+async def test_ac36_ig_search_modal_writes_draft_without_at_and_saves_memory_0600(
+    tmp_path: Path,
+) -> None:
+    """AC-36: [S] modal normalizes handle (strips '@'), writes hashed 0o600 draft & memory."""
+    batch_id = "場次A/子資料夾_愛麗絲"
+    media = _make_media(tmp_path, "sub_a", 1)
+    batch = _make_batch(batch_id, media, coser_handle=None)
+    provider = _StubSearchProvider(
+        {
+            "ig_handle": SearchResponse(
+                status="ok",
+                items=[
+                    SearchItem(
+                        value="@alice_cosplay",
+                        label="[IG-XHR] @alice_cosplay",
+                        source="cdp_xhr",
+                        score=0.95,
+                    )
+                ],
+            )
+        }
+    )
+    app = _base_app(tmp_path, batches=[batch], search_provider=provider)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.press("s")
+        await pilot.pause()
+        assert isinstance(app.screen, IgSearchModal)
+
+        results = app.screen.query_one("#ig-search-results", OptionList)
+        assert results.option_count == 1
+        assert "cdp_xhr" in str(results.get_option_at_index(0).prompt)
+        assert "0.95" in str(results.get_option_at_index(0).prompt)
+
+        checkbox = app.screen.query_one("#ig-save-memory", Checkbox)
+        checkbox.value = True
+        results.focus()
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert not isinstance(app.screen, IgSearchModal)
+        handle_input = app.query_one("#input-coser_handle", Input)
+        assert handle_input.value == "alice_cosplay"
+        assert "@" not in handle_input.value
+
+        # Verify hashed draft path & 0o600 permissions
+        draft_file = draft_path_for_batch(app.drafts_dir, batch_id)
+        expected_hash = hashlib.sha256(batch_id.encode("utf-8")).hexdigest()[:12]
+        assert draft_file.name == f"{expected_hash}.json"
+        assert draft_file.is_file()
+        assert stat.S_IMODE(draft_file.stat().st_mode) == 0o600
+        saved_draft = load_draft(app.drafts_dir, batch_id)
+        assert saved_draft is not None
+        assert saved_draft["coser_handle"] == "alice_cosplay"
+
+        # Verify known_handles.local.yaml saved with alias & 0o600
+        mem_path = app.known_handles_path
+        assert mem_path.is_file()
+        assert stat.S_IMODE(mem_path.stat().st_mode) == 0o600
+        mem_data = yaml.safe_load(mem_path.read_text(encoding="utf-8"))
+        assert mem_data["handles"][0]["handle"] == "alice_cosplay"
+        assert "Alice 愛麗絲" in mem_data["handles"][0]["aliases"]
+
+
+async def test_ac37_ec61_nfr03_debounce_300ms_exclusive_cancellation(
+    tmp_path: Path,
+) -> None:
+    """AC-37, EC-61, NFR-03: 600ms in-flight cancelled; 4 keys @80ms collapse to 1 call at +300ms."""
+    media = _make_media(tmp_path)
+    batch = _make_batch("CWT74_Day1_Alice", media)
+    timer = _ControlledTimer()
+    cancelled_queries: list[str] = []
+    started_queries: list[str] = []
+
+    class _SlowSearchProvider:
+        async def search(
+            self,
+            query: str,
+            scope: SearchScope,
+            *,
+            expand_remote: bool = False,
+        ) -> SearchResponse:
+            started_queries.append(query)
+            try:
+                await timer.sleep(0.6)
+            except asyncio.CancelledError:
+                cancelled_queries.append(query)
+                raise
+            return SearchResponse(
+                status="ok",
+                items=[
+                    SearchItem(
+                        value=f"{query}_result",
+                        label=f"[Bangumi] {query}_result",
+                        source="bangumi",
+                        score=0.9,
+                    )
+                ],
+            )
+
+    app = _base_app(
+        tmp_path,
+        batches=[batch],
+        search_provider=_SlowSearchProvider(),
+        sleep_fn=timer.sleep,
+    )
+    assert app.debounce_seconds == pytest.approx(0.3)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        work_input = app.query_one("#input-work_name", Input)
+        work_input.value = "init"
+        await pilot.pause()
+        await timer.advance(0.3)  # triggers first 600ms in-flight request
+        await pilot.pause()
+        assert started_queries == ["init"]
+
+        # 4 rapid key updates spaced 80ms apart while "init" is still running
+        for key in ("f", "fr", "fri", "frie"):
+            work_input.value = key
+            await pilot.pause()
+            await timer.advance(0.08)
+            await pilot.pause()
+
+        # First in-flight request must have been cancelled; no new call yet
+        assert "init" in cancelled_queries
+        assert started_queries == ["init"]
+
+        # Advance remaining debounce time so last input reaches 300ms
+        await timer.advance(0.25)
+        await pilot.pause()
+        assert started_queries == ["init", "frie"]
+
+        # Finish the coalesced 600ms request
+        await timer.advance(0.6)
+        await pilot.pause()
+        sug_list = app.query_one("#suggestion-list", OptionList)
+        assert sug_list.has_class("visible")
+        assert sug_list.option_count == 1
+        assert "frie_result" in str(sug_list.get_option_at_index(0).prompt)
+
+
+async def test_ac38_stage_blocked_when_validation_fails_zero_db_rows(tmp_path: Path) -> None:
+    """AC-38: pressing [P] with missing coser_handle blocks stage & writes 0 rows to DB."""
+    media = _make_media(tmp_path)
+    batch = _make_batch("CWT74_Day1_Missing", media, coser_handle=None)
+    app = _base_app(tmp_path, batches=[batch])
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.press("p")
+        await pilot.pause()
+
+        assert not isinstance(app.screen, StageResultModal)
+        lights = _widget_text(app.query_one("#validation-lights", Static))
+        assert "RED" in lights
+        assert "coser_handle" in lights
+        assert _count_rows(app.db_path, "approval_tokens") == 0
+        assert _count_rows(app.db_path, "schedule_jobs") == 0
+
+
+async def test_stage_succeeds_when_valid_creates_token_and_modal(tmp_path: Path) -> None:
+    """Valid batch staged via [P] opens StageResultModal and inserts 1 job + 1 token."""
+    media = _make_media(tmp_path)
+    batch = _make_batch("CWT74_Day1_Valid", media, coser_handle="alice_cos")
+    app = _base_app(tmp_path, batches=[batch])
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.press("v")
+        await pilot.pause()
+        lights = _widget_text(app.query_one("#validation-lights", Static))
+        assert "GREEN" in lights
+
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+        assert _count_rows(app.db_path, "approval_tokens") == 1
+        assert _count_rows(app.db_path, "schedule_jobs") == 1
+
+
+async def test_ec56_empty_inbox_shows_guidance_without_crash(tmp_path: Path) -> None:
+    """EC-56: empty media_inbox renders guidance text with path and never crashes."""
+    app = _base_app(tmp_path, batches=None)
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        empty = app.query_one("#empty-state", Static)
+        assert not empty.has_class("hidden")
+        text = _widget_text(empty)
+        assert "EC-56" in text
+        assert str(app.inbox_dir) in text
+        assert app.query_one("#batch-list", OptionList).has_class("hidden")
+
+
+async def test_ec57_over_500_batches_and_2200_char_caption(tmp_path: Path) -> None:
+    """EC-57: >500 batches load smoothly in OptionList and ~2200 char preview renders."""
+    media = _make_media(tmp_path, "bulk", 11)
+    batches = [
+        _make_batch(
+            f"batch_{i:04d}",
+            media,
+            warnings=["carousel_over_10_warning"] if i == 0 else [],
+            already_posted=(i == 1),
+            errors=[{"code": "ERR", "message": "bad"}] if i == 2 else [],
+            work_name=("W" * 120),
+            character_name=("C" * 120),
+            extra_hashtags=[f"#tag{n}_{'x' * 50}" for n in range(25)],
+        )
+        for i in range(520)
+    ]
+    app = _base_app(tmp_path, batches=batches)
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        batch_list = app.query_one("#batch-list", OptionList)
+        assert batch_list.option_count == 520
+        assert "[~]" in str(batch_list.get_option_at_index(0).prompt)
+        assert "[x]" in str(batch_list.get_option_at_index(1).prompt)
+        assert "[!]" in str(batch_list.get_option_at_index(2).prompt)
+        header_text = _widget_text(app.query_one("#preview-header", Static))
+        assert "/2200" in header_text
+
+
+async def test_ec58_non_numeric_input_shows_red_light_and_blocks_stage(tmp_path: Path) -> None:
+    """EC-58: typing non-numeric text into year shows red light and blocks [P]."""
+    media = _make_media(tmp_path)
+    batch = _make_batch("CWT74_Day1_NumCheck", media)
+    app = _base_app(tmp_path, batches=[batch])
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        year_input = app.query_one("#input-year", Input)
+        year_input.value = "abcd"
+        await pilot.pause()
+
+        assert year_input.has_class("-invalid")
+        lights = _widget_text(app.query_one("#validation-lights", Static))
+        assert "RED" in lights
+        assert "INVALID_TYPE" in lights
+
+        await pilot.press("p")
+        await pilot.pause()
+        assert not isinstance(app.screen, StageResultModal)
+        assert _count_rows(app.db_path, "approval_tokens") == 0
+
+
+async def test_ec59_suggestion_timeout_shows_degraded_banner_without_freeze(
+    tmp_path: Path,
+) -> None:
+    """EC-59: debounced search timeout displays degraded_sources warning and keeps UI responsive."""
+    media = _make_media(tmp_path)
+    batch = _make_batch("CWT74_Day1_Timeout", media)
+
+    class _TimeoutProvider:
+        async def search(
+            self,
+            query: str,
+            scope: SearchScope,
+            *,
+            expand_remote: bool = False,
+        ) -> SearchResponse:
+            raise TimeoutError("simulated timeout")
+
+    app = _base_app(
+        tmp_path,
+        batches=[batch],
+        search_provider=_TimeoutProvider(),
+        sleep_fn=lambda _d: asyncio.sleep(0),
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        app.query_one("#input-character_name", Input).value = "Fern"
+        await pilot.pause()
+        await asyncio.sleep(0.05)
+        await pilot.pause()
+
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "degraded_sources" in banner
+        # UI remains interactive after degraded search
+        await pilot.press("question_mark")
+        await pilot.pause()
+        assert isinstance(app.screen, HelpModal)
+
+
+async def test_ec60_deleted_batch_folder_triggers_scan_media_missing_and_refresh(
+    tmp_path: Path,
+) -> None:
+    """EC-60: deleting batch media folder during operation shows SCAN_MEDIA_MISSING and refreshes."""
+    media = _make_media(tmp_path, "CWT74_Vanish", 1)
+    folder = media[0].parent
+    batch = _make_batch("CWT74_Vanish", media)
+    app = _base_app(tmp_path, batches=[batch])
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        assert app.current_batch is not None
+        # Simulate external deletion during operation
+        for p in media:
+            p.unlink()
+        folder.rmdir()
+        app._injected_batches = None  # allow live rescan
+
+        await pilot.press("p")
+        await pilot.pause()
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "SCAN_MEDIA_MISSING" in banner
+        assert _count_rows(app.db_path, "approval_tokens") == 0
+        assert app.query_one("#batch-list", OptionList).option_count == 0
+
+
+async def test_ec62_resize_below_80x24_shows_min_size_overlay(tmp_path: Path) -> None:
+    """EC-62: terminal smaller than 80x24 shows minimum size overlay warning."""
+    app = _base_app(tmp_path, batches=[])
+    async with app.run_test(size=(100, 32)) as pilot:
+        overlay = app.query_one("#min-size-overlay", Static)
+        assert not overlay.has_class("visible")
+
+        await pilot.resize_terminal(70, 20)
+        await pilot.pause()
+        assert overlay.has_class("visible")
+        text = _widget_text(overlay)
+        assert "80×24" in text
+
+        await pilot.resize_terminal(90, 28)
+        await pilot.pause()
+        assert not overlay.has_class("visible")
+
+
+async def test_queue_view_shows_jobs_history_and_supports_cancel_and_retry(tmp_path: Path) -> None:
+    """[Q] view renders schedule_jobs (incl. SCHEDULED_ON_IG) & publish_history (repost_seq), cancel & retry."""
+    media = _make_media(tmp_path, "CWT74_Queue", 1)
+    app = _base_app(tmp_path, batches=[])
+
+    payload = PostPayload(
+        coser_handle="alice_cos",
+        year=2026,
+        month_abbr="Aug.",
+        day=22,
+        event_code="CWT74",
+        day_num=1,
+        media_paths=media,
+    )
+    staged = stage_job(
+        payload,
+        ExecutionOptions(),
+        db_path=app.db_path,
+        fingerprint_sha256="fp_queue_001",
+        templates_dir=TEMPLATES_DIR,
+        batch_id="CWT74_Queue",
+    )
+    # Also insert a SCHEDULED_ON_IG row and a publish_history entry with repost_seq=2
+    conn = connect_db(app.db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO schedule_jobs (
+                job_id, batch_id, fingerprint_sha256, payload_json, execution_options_json,
+                payload_sha256, schedule_mode, scheduled_at_utc, status, retry_count,
+                max_retries, created_at_utc, updated_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, 'ig_native', '2026-08-25T10:00:00Z', 'SCHEDULED_ON_IG', 0, 3, '2026-08-20T00:00:00Z', '2026-08-20T00:00:00Z')
+            """,
+            (
+                "job_ig_native_1",
+                "CWT74_Native",
+                "fp_native_1",
+                json.dumps(payload.model_dump(mode="json")),
+                json.dumps(ExecutionOptions().model_dump(mode="json")),
+                "sha_native",
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    record_publish(
+        app.db_path,
+        fingerprint_sha256="fp_hist_1",
+        job_id="job_old_1",
+        batch_id="CWT74_Hist",
+        coser_handle="bob_cos",
+        event_code="CWT74",
+        ig_media_id="media_1",
+    )
+    record_publish(
+        app.db_path,
+        fingerprint_sha256="fp_hist_1",
+        job_id="job_old_2",
+        batch_id="CWT74_Hist",
+        coser_handle="bob_cos",
+        event_code="CWT74",
+        ig_media_id="media_2",
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.press("q")
+        await pilot.pause()
+        assert app.query_one("#view-switcher", ContentSwitcher).current == "view-queue"
+
+        jobs_table = app.query_one("#jobs-table", DataTable)
+        hist_table = app.query_one("#history-table", DataTable)
+        assert jobs_table.row_count == 2
+        statuses = {str(jobs_table.get_row_at(r)[3]) for r in range(jobs_table.row_count)}
+        assert "SCHEDULED_ON_IG" in statuses
+        assert "PENDING_APPROVAL" in statuses
+
+        assert hist_table.row_count == 2
+        seqs = {str(hist_table.get_row_at(r)[3]) for r in range(hist_table.row_count)}
+        assert seqs == {"1", "2"}
+
+        # Cancel the PENDING_APPROVAL job, then retry it back to PENDING_APPROVAL
+        pending_row = next(
+            i for i, j in enumerate(app._jobs_cache) if j["job_id"] == staged.job_id
+        )
+        jobs_table.move_cursor(row=pending_row)
+        await pilot.press("c")
+        await pilot.pause()
+        assert any(
+            j["job_id"] == staged.job_id and j["status"] == "CANCELLED"
+            for j in app._jobs_cache
+        )
+
+        pending_row = next(
+            i for i, j in enumerate(app._jobs_cache) if j["job_id"] == staged.job_id
+        )
+        jobs_table.move_cursor(row=pending_row)
+        await pilot.press("r")
+        await pilot.pause()
+        assert any(
+            j["job_id"] == staged.job_id and j["status"] == "PENDING_APPROVAL"
+            for j in app._jobs_cache
+        )
+
+
+async def test_health_view_nfr08_never_leaks_plaintext_token_and_reports_probes(
+    tmp_path: Path,
+) -> None:
+    """[H] view (NFR-08): reports token days, L2, storage, CDP, health_probe_keys, launchd with ZERO token leak."""
+    secret_token = "IGQVJ_ULTRA_SECRET_DO_NOT_LEAK_999"
+    fb_secret = "EAAG_FB_SECRET_TOKEN_888"
+    runtime = tmp_path / ".runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    token_file = runtime / "ig_api_token.json"
+    expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=10)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    token_file.write_text(
+        json.dumps(
+            {
+                "access_token": secret_token,
+                "ig_user_id": "123456",
+                "expires_at_utc": expires,
+                "fb_graph_token": fb_secret,
+                "fb_ig_user_id": "654321",
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.chmod(token_file, 0o600)
+
+    agents_dir = tmp_path / "LaunchAgents"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    (agents_dir / "com.daruiupdater.worker.plist").write_text("<plist/>", encoding="utf-8")
+
+    async def _cdp_probe() -> tuple[bool, str]:
+        return (True, "已連線且登入正常")
+
+    async def _sel_probe(key: str, selectors: list[str]) -> Any:
+        return "warn" if key == "create_button" else "ok"
+
+    app = _base_app(
+        tmp_path,
+        batches=[],
+        cdp_health_probe=_cdp_probe,
+        selector_probe=_sel_probe,
+    )
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.press("h")
+        await pilot.pause()
+        await asyncio.sleep(0.05)
+        await pilot.pause()
+
+        assert app.query_one("#view-switcher", ContentSwitcher).current == "view-health"
+        sections = [
+            _widget_text(app.query_one("#health-token-section", Static)),
+            _widget_text(app.query_one("#health-storage-section", Static)),
+            _widget_text(app.query_one("#health-cdp-section", Static)),
+            _widget_text(app.query_one("#health-selectors-section", Static)),
+            _widget_text(app.query_one("#health-launchd-section", Static)),
+        ]
+        combined = "\n".join(sections)
+
+        # NEVER leak plaintext token or fb_graph_token
+        assert secret_token not in combined
+        assert fb_secret not in combined
+
+        assert "TOKEN_EXPIRING_SOON" in combined
+        assert "已啟用" in combined
+        assert "local_mock" in combined
+        assert "127.0.0.1:9222" in combined
+        assert "search_input" in combined
+        assert "create_button" in combined
+        assert "profile_not_found_texts" in combined
+        assert "[WARN] create_button" in combined
+        assert "com.daruiupdater.worker.plist：[OK] 已安裝" in combined
+        assert "com.daruiupdater.token-refresh.plist：[WARN] 未安裝" in combined
+
+
+async def test_additional_tui_flows_modal_cancel_suggestion_pick_and_queue_errors(
+    tmp_path: Path,
+) -> None:
+    """Cover edit focus, suggestion selection, batch switch, modal cancel/timeout, and IG-native cancel guard."""
+    media_a = _make_media(tmp_path, "BatchA", 1)
+    media_b = _make_media(tmp_path, "BatchB", 1)
+    batch_a = _make_batch("BatchA", media_a, coser_handle="alice_cos", work_name="OldWork")
+    batch_b = _make_batch("BatchB", media_b, coser_handle="bob_cos", work_name="OtherWork")
+
+    class _MixedProvider:
+        def __init__(self) -> None:
+            self.fail_ig = False
+
+        async def search(
+            self,
+            query: str,
+            scope: SearchScope,
+            *,
+            expand_remote: bool = False,
+        ) -> SearchResponse:
+            if scope == "ig_handle":
+                if self.fail_ig:
+                    raise TimeoutError("ig timeout")
+                return SearchResponse(
+                    status="auth_required",
+                    items=[],
+                    degraded_sources=["cdp_xhr"],
+                    warnings=["login_required"],
+                )
+            return SearchResponse(
+                status="ok",
+                items=[
+                    SearchItem(
+                        value="Sousou no Frieren",
+                        label="[Bangumi] Sousou no Frieren",
+                        source="bangumi",
+                        score=0.92,
+                    )
+                ],
+                degraded_sources=["moegirl"],
+            )
+
+    provider = _MixedProvider()
+    app = _base_app(
+        tmp_path,
+        batches=[batch_a, batch_b],
+        search_provider=provider,
+        sleep_fn=lambda _d: asyncio.sleep(0),
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        # [E] focuses coser_handle
+        await pilot.press("e")
+        await pilot.pause()
+        assert app.focused is app.query_one("#input-coser_handle", Input)
+
+        # Suggestion pick updates work_name and shows degraded_sources warning
+        app.query_one("#input-work_name", Input).value = "Frieren"
+        await pilot.pause()
+        await asyncio.sleep(0.05)
+        await pilot.pause()
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "moegirl" in banner
+        sug_list = app.query_one("#suggestion-list", OptionList)
+        assert sug_list.option_count == 1
+        sug_list.highlighted = 0
+        sug_list.action_select()
+        await pilot.pause()
+        assert app.query_one("#input-work_name", Input).value == "Sousou no Frieren"
+
+        # Switch batch via OptionList highlight
+        batch_list = app.query_one("#batch-list", OptionList)
+        batch_list.highlighted = 1
+        await pilot.pause()
+        assert app.query_one("#input-coser_handle", Input).value == "bob_cos"
+
+        # Open IG modal with auth_required status, then cancel
+        batch_list.focus()
+        await pilot.pause()
+        await pilot.press("s")
+        await pilot.pause()
+        assert isinstance(app.screen, IgSearchModal)
+        modal_status = _widget_text(app.screen.query_one("#ig-search-status", Static))
+        assert "auth_required" in modal_status
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, IgSearchModal)
+
+        # Open IG modal with timeout
+        provider.fail_ig = True
+        batch_list.focus()
+        await pilot.press("s")
+        await pilot.pause()
+        assert isinstance(app.screen, IgSearchModal)
+        assert "timeout" in _widget_text(app.screen.query_one("#ig-search-status", Static))
+        await pilot.click("#btn-ig-cancel")
+        await pilot.pause()
+
+        # Help modal open & close button
+        batch_list.focus()
+        await pilot.press("question_mark")
+        await pilot.pause()
+        assert isinstance(app.screen, HelpModal)
+        await pilot.click("#btn-help-close")
+        await pilot.pause()
+        assert not isinstance(app.screen, HelpModal)
+
+        # Queue cancel on empty DB shows warning cleanly
+        batch_list.focus()
+        await pilot.press("q")
+        await pilot.pause()
+        await pilot.press("c")
+        await pilot.pause()
+        assert "尚未選取任務" in _widget_text(app.query_one("#status-banner", Static))
+        await pilot.click("#btn-queue-back")
+        await pilot.pause()
+        assert app.query_one("#view-switcher", ContentSwitcher).current == "view-inbox"
+
+        # Stage modal opens & closes cleanly
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+        await pilot.click("#btn-stage-close")
+        await pilot.pause()
+        assert not isinstance(app.screen, StageResultModal)
+
