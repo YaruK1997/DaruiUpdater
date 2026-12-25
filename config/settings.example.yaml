@@ -1,0 +1,22 @@
+# Copy to `config/settings.yaml` to override defaults.
+# Loader uses Pydantic `extra="forbid"`; missing file falls back to these defaults.
+paths:
+  inbox_dir: "media_inbox"
+  runtime_dir: ".runtime"
+  calendar_path: "config/events_calendar.yaml"
+  known_handles_path: "config/known_handles.local.yaml"
+  selectors_path: "config/ig_selectors.yaml"
+  templates_dir: "templates"
+search:
+  enable_business_discovery: false
+  external_timeout_ms: 5000
+  cache_ttl_seconds: 900
+  l1_min_score: 0.70
+cdp:
+  endpoint: "http://127.0.0.1:9222"
+  search_timeout_ms: 5000
+execution:
+  storage_backend: "local_mock"
+  allow_cdp_fallback: false
+  token_expiring_warn_days: 14
+  token_refresh_threshold_days: 30

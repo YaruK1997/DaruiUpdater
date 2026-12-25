@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darui-updater"
+version = "0.4.0"
+description = "Deterministic CLI/TUI tool for cosplay event Instagram posting"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2",
+    "jinja2",
+    "textual",
+    "httpx",
+    "pillow",
+    "pillow-heif",
+    "pyyaml",
+    "rapidfuzz",
+    "playwright",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "bandit",
+    "pip-audit",
+]
+
+[project.scripts]
+darui = "darui.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src"]
