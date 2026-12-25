@@ -83,6 +83,11 @@ def _build_parser() -> argparse.ArgumentParser:
     # tui
     subparsers.add_parser("tui", help="Launch interactive Textual TUI.")
 
+    # health-serve
+    p_health = subparsers.add_parser("health-serve", help="Serve HTTP /healthz readiness probe.")
+    p_health.add_argument("--host", default="127.0.0.1")
+    p_health.add_argument("--port", type=int, default=8080)
+
     return parser
 
 
@@ -273,6 +278,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_launchd_install(args)
         if args.command == "tui":
             return _cmd_tui()
+        if args.command == "health-serve":
+            from darui.health import serve_health
+
+            serve_health(host=args.host, port=args.port)
+            return 0
     except DaruiValidationError as exc:
         sys.stderr.write(f"VALIDATION_ERROR: {exc.envelope.model_dump_json()}\n")
         return 1

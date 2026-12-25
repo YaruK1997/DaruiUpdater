@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.0",
+  "execution_mode": "FULL_AUTO",
+  "last_good_checkpoint": "CP-5",
+  "total_rollbacks": 0,
+  "rollback_history": [],
+  "checkpoints": [
+    {
+      "name": "CP-0",
+      "stage": "STAGE_1",
+      "git_tag": "cp/CP-0-20261225_145636",
+      "commit_sha": "459a211e906bdd464d98285e9a140b0cdab151d8",
+      "created_at": "2026-12-25T14:56:36+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-0",
+      "snapshot_files": [
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Step 0 init complete"
+    },
+    {
+      "name": "CP-1",
+      "stage": "STAGE_1",
+      "git_tag": "cp/CP-1-20261225_145712",
+      "commit_sha": "29d52a6292e7390b9d4b3bb1835076197f40fc5b",
+      "created_at": "2026-12-25T14:57:12+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-1",
+      "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Stage 1 DAG & cache-sync complete"
+    },
+    {
+      "name": "CP-2",
+      "stage": "STAGE_2",
+      "git_tag": "cp/CP-2-20261225_152640",
+      "commit_sha": "21c2d222de6a79f3f8350cbbe08008997419b9b7",
+      "created_at": "2026-12-25T15:26:40+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-2",
+      "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Stage 2 TASK-01~12 & W4 review fixes passed"
+    },
+    {
+      "name": "CP-3",
+      "stage": "STAGE_3B",
+      "git_tag": "cp/CP-3-20261225_153017",
+      "commit_sha": "f160ab23869cd3d7b3a25d1bacf51ac713fc2f05",
+      "created_at": "2026-12-25T15:30:17+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-3",
+      "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Stage 3B R1+R2+R3 Exit 0 (0 open defects)"
+    },
+    {
+      "name": "CP-4",
+      "stage": "STAGE_4",
+      "git_tag": "cp/CP-4-20261225_153034",
+      "commit_sha": "c911648aabf2081463ff119bb0a67a75ee59e858",
+      "created_at": "2026-12-25T15:30:34+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-4",
+      "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Stage 4 Exit 0 (0 Secrets / 0 High-Medium / allowlist empty)"
+    },
+    {
+      "name": "CP-5",
+      "stage": "STAGE_5",
+      "git_tag": "cp/CP-5-20261225_153302",
+      "commit_sha": "c911648aabf2081463ff119bb0a67a75ee59e858",
+      "created_at": "2026-12-25T15:33:02+00:00",
+      "rollback_count": 0,
+      "snapshot_dir": ".scratch/checkpoints/CP-5",
+      "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
+        "docs/stage_state.json",
+        "gates.yml",
+        "docs/cache/"
+      ],
+      "verification_note": "Stage 5 containerization, /healthz 200 OK x3, Stage 3B+4 Exit 0, execution flow complete"
+    }
+  ]
+}

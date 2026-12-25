@@ -1,0 +1,7 @@
+{
+  "stage_id": "STAGE_1",
+  "compiled_at": "2026-12-25T14:57:12+00:00",
+  "dev_head_tree": "git-tree:6530cc38543821843ca13e9139ea38b27e9067ca",
+  "delta_only": true,
+  "completed_tasks": []
+}

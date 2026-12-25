@@ -1,7 +1,3150 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-25T14:57:12+00:00",
+  "updated_at": "2026-12-25T15:33:02+00:00",
   "files": {
+    "src/darui/__init__.py": {
+      "sha256": "sha256:43c76b623e5f94fd260ad29eab69e8ea843b9b6cb436e9419bfbf10f022c7213",
+      "symbols": []
+    },
+    "src/darui/cli.py": {
+      "sha256": "sha256:513deee082fc28ebdf829d3445a274bd879ef68b28d9bddda320f5ac86faec67",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_print_json",
+          "signature": "def _print_json(data: dict[str, Any]) -> None",
+          "lines": [
+            30,
+            31
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_build_parser",
+          "signature": "def _build_parser() -> argparse.ArgumentParser",
+          "lines": [
+            34,
+            91
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_scan",
+          "signature": "def _cmd_scan(args: argparse.Namespace) -> int",
+          "lines": [
+            94,
+            118
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_verify",
+          "signature": "def _cmd_verify(args: argparse.Namespace) -> int",
+          "lines": [
+            121,
+            160
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_worker_run_due",
+          "signature": "def _cmd_worker_run_due(args: argparse.Namespace) -> int",
+          "lines": [
+            163,
+            203
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_scrub_token_file_secrets",
+          "signature": "def _scrub_token_file_secrets(message: str, token_path: Path) -> str",
+          "lines": [
+            206,
+            218
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_auth_refresh_token",
+          "signature": "def _cmd_auth_refresh_token(args: argparse.Namespace) -> int",
+          "lines": [
+            221,
+            241
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_launchd_install",
+          "signature": "def _cmd_launchd_install(args: argparse.Namespace) -> int",
+          "lines": [
+            244,
+            251
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cmd_tui",
+          "signature": "def _cmd_tui() -> int",
+          "lines": [
+            254,
+            261
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main(argv: Sequence[str] | None=None) -> int",
+          "lines": [
+            264,
+            292
+          ],
+          "doc_head": "Entry point for the ``darui`` CLI."
+        }
+      ]
+    },
+    "src/darui/core/__init__.py": {
+      "sha256": "sha256:37095b15a151a38bb9b0e72af4422102595d08f256d93e31ac3725df1e44c81d",
+      "symbols": []
+    },
+    "src/darui/core/exif_reader.py": {
+      "sha256": "sha256:fa49a1c724d5022611c2e24c2dfb1b732078d32433edad459038ec84793903dc",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_ensure_heif_opener",
+          "signature": "def _ensure_heif_opener() -> None",
+          "lines": [
+            50,
+            55
+          ],
+          "doc_head": "Register pillow-heif opener once so ``Image.open`` can read HEIC headers."
+        },
+        {
+          "kind": "class",
+          "name": "ExifSummary",
+          "methods": [],
+          "lines": [
+            59,
+            66
+          ],
+          "doc_head": "Aggregated GPS-free EXIF summary for a single batch (§4.7)."
+        },
+        {
+          "kind": "function",
+          "name": "_is_forbidden_gps_key",
+          "signature": "def _is_forbidden_gps_key(key: Any) -> bool",
+          "lines": [
+            69,
+            76
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "strip_gps_fields",
+          "signature": "def strip_gps_fields(data: dict[Any, Any]) -> dict[Any, Any]",
+          "lines": [
+            79,
+            94
+          ],
+          "doc_head": "Recursively remove ``GPSInfo``, ``gps``, ``latitude``, and ``longitude`` keys."
+        },
+        {
+          "kind": "function",
+          "name": "_decode_str",
+          "signature": "def _decode_str(raw: Any) -> str | None",
+          "lines": [
+            97,
+            102
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_to_float",
+          "signature": "def _to_float(raw: Any) -> float | None",
+          "lines": [
+            105,
+            120
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_to_int",
+          "signature": "def _to_int(raw: Any) -> int | None",
+          "lines": [
+            123,
+            131
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_format_exposure_time",
+          "signature": "def _format_exposure_time(raw: Any) -> str | float | None",
+          "lines": [
+            134,
+            142
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_exif_datetime",
+          "signature": "def _parse_exif_datetime(raw_dt: str | None) -> date | None",
+          "lines": [
+            145,
+            154
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_orientation_from_dimensions",
+          "signature": "def _orientation_from_dimensions(width: int | None, height: int | None) -> Orientation | None",
+          "lines": [
+            157,
+            164
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_empty_result",
+          "signature": "def _empty_result(path: Path, exif_status: str) -> dict[str, Any]",
+          "lines": [
+            167,
+            188
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_read_exif_ifd",
+          "signature": "def _read_exif_ifd(exif: Any) -> dict[int, Any]",
+          "lines": [
+            191,
+            200
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "inspect_image_exif",
+          "signature": "def inspect_image_exif(image_path: Path | str, *, include_camera_exif: bool=True) -> dict[str, Any]",
+          "lines": [
+            203,
+            339
+          ],
+          "doc_head": "Read image header geometry and EXIF metadata in read-only mode without GPS data."
+        },
+        {
+          "kind": "function",
+          "name": "summarize_batch_exif",
+          "signature": "def summarize_batch_exif(media_paths: Sequence[Path], *, key_for_path: Callable[[Path], str] | None=None) -> ExifSummary",
+          "lines": [
+            342,
+            371
+          ],
+          "doc_head": "Aggregate EXIF dates and orientations across a batch of static images."
+        }
+      ]
+    },
+    "src/darui/core/guards.py": {
+      "sha256": "sha256:61d9d7f95c3149e0f73c8fe7c94eff5271e58db3ecc674c7c0636997c19e3610",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "validate_cdp_endpoint",
+          "signature": "def validate_cdp_endpoint(endpoint: str) -> str",
+          "lines": [
+            47,
+            63
+          ],
+          "doc_head": "Validate a local Chrome DevTools endpoint (excluded from external ``DomainGuard``)."
+        },
+        {
+          "kind": "class",
+          "name": "DomainGuard",
+          "methods": [
+            "__init__",
+            "check"
+          ],
+          "lines": [
+            66,
+            133
+          ],
+          "doc_head": "Enforces an exact HTTPS domain allowlist for external HTTP requests (FR-09, AC-35)."
+        },
+        {
+          "kind": "class",
+          "name": "MediaGuard",
+          "methods": [
+            "__init__",
+            "inbox_dir",
+            "validate_file",
+            "validate_files"
+          ],
+          "lines": [
+            136,
+            240
+          ],
+          "doc_head": "Validates static media files confined inside ``media_inbox/`` (FR-09, AC-24)."
+        },
+        {
+          "kind": "function",
+          "name": "human_jitter",
+          "signature": "def human_jitter(min_sec: float=0.6, max_sec: float=1.5) -> None",
+          "lines": [
+            243,
+            246
+          ],
+          "doc_head": "Sleep for a small random interval between Chrome CDP ``:9222`` UI actions."
+        },
+        {
+          "kind": "function",
+          "name": "redact_secrets",
+          "signature": "def redact_secrets(text: str) -> str",
+          "lines": [
+            249,
+            252
+          ],
+          "doc_head": "Redact ``Authorization: Bearer ...`` headers and ``access_token=...`` query params."
+        },
+        {
+          "kind": "class",
+          "name": "SecretRedactionFilter",
+          "methods": [
+            "filter"
+          ],
+          "lines": [
+            255,
+            267
+          ],
+          "doc_head": "Logging filter that strips Bearer tokens and ``access_token=`` values (FR-09)."
+        }
+      ]
+    },
+    "src/darui/core/inbox_scanner.py": {
+      "sha256": "sha256:b60c40cdd660e76a3b030b8cf075f9c905945d7fa90f1b8b46ba8bff79aab3b0",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "InboxBatch",
+          "methods": [],
+          "lines": [
+            59,
+            72
+          ],
+          "doc_head": "Single post batch discovered from ``media_inbox/`` (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "ScanReport",
+          "methods": [],
+          "lines": [
+            76,
+            82
+          ],
+          "doc_head": "Result returned by ``discover_inbox_batches`` (§4.7)."
+        },
+        {
+          "kind": "function",
+          "name": "_error_dict",
+          "signature": "def _error_dict(*, code: str, field: str | None, message: str, expected_format: str | None=None) -> dict[str, str]",
+          "lines": [
+            85,
+            97
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validation_error_to_dicts",
+          "signature": "def _validation_error_to_dicts(exc: DaruiValidationError) -> list[dict[str, str]]",
+          "lines": [
+            100,
+            109
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_is_inside_root",
+          "signature": "def _is_inside_root(candidate: Path, inbox_root: Path) -> bool",
+          "lines": [
+            112,
+            117
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_sha256_file",
+          "signature": "def _sha256_file(path: Path) -> str",
+          "lines": [
+            120,
+            125
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "compute_batch_fingerprint",
+          "signature": "def compute_batch_fingerprint(media_paths: Sequence[Path]) -> str",
+          "lines": [
+            128,
+            133
+          ],
+          "doc_head": "Compute order-independent SHA-256 fingerprint preserving duplicates (§1.5)."
+        },
+        {
+          "kind": "function",
+          "name": "extract_query_tokens",
+          "signature": "def extract_query_tokens(folder_name: str) -> list[str]",
+          "lines": [
+            136,
+            158
+          ],
+          "doc_head": "Extract search query tokens from a folder name only (never filenames) (FR-01)."
+        },
+        {
+          "kind": "function",
+          "name": "_extract_hints_from_folder",
+          "signature": "def _extract_hints_from_folder(folder_name: str) -> tuple[str | None, int | None]",
+          "lines": [
+            161,
+            181
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_combine_folder_query_tokens",
+          "signature": "def _combine_folder_query_tokens(subdir_name: str, grandchild_name: str | None) -> list[str]",
+          "lines": [
+            184,
+            195
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_batch_meta",
+          "signature": "def load_batch_meta(meta_path: Path) -> dict[str, Any]",
+          "lines": [
+            198,
+            288
+          ],
+          "doc_head": "Load and strictly validate a 16-key ``batch_meta.yaml`` (<= 64 KB, ``yaml.safe_load``)."
+        },
+        {
+          "kind": "function",
+          "name": "merge_batch_fields",
+          "signature": "def merge_batch_fields(subdir_meta: dict[str, Any] | None=None, grandchild_meta: dict[str, Any] | None=None, saved_draft: dict[str, Any] | None=None, explicit: dict[str, Any] | None=None, auto_fields: dict[str, Any] | None=None) -> dict[str, Any]",
+          "lines": [
+            291,
+            311
+          ],
+          "doc_head": "Merge batch metadata layers with shallow key override (FR-01, AC-03)."
+        },
+        {
+          "kind": "function",
+          "name": "_lookup_calendar_event",
+          "signature": "def _lookup_calendar_event(shot_date: date | None, calendar_path: Path | None) -> tuple[str | None, int | None]",
+          "lines": [
+            314,
+            347
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_lookup_already_posted",
+          "signature": "def _lookup_already_posted(fingerprint: str, db_path: Path | None) -> bool",
+          "lines": [
+            350,
+            369
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "draft_path_for_batch",
+          "signature": "def draft_path_for_batch(drafts_dir: Path, batch_id: str) -> Path",
+          "lines": [
+            372,
+            375
+          ],
+          "doc_head": "Return canonical draft path ``<drafts_dir>/<sha256_prefix12(batch_id)>.json`` (AC-36)."
+        },
+        {
+          "kind": "function",
+          "name": "_load_saved_draft",
+          "signature": "def _load_saved_draft(batch_id: str, drafts_dir: Path | None) -> dict[str, Any] | None",
+          "lines": [
+            378,
+            391
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_collect_depth_exceeded_files",
+          "signature": "def _collect_depth_exceeded_files(directory: Path, inbox_root: Path, out: list[Path]) -> None",
+          "lines": [
+            394,
+            416
+          ],
+          "doc_head": "Collect media files residing at depth >= 3 relative to ``inbox_root``."
+        },
+        {
+          "kind": "function",
+          "name": "_build_batch",
+          "signature": "def _build_batch(*, batch_id: str, subdir_name: str, grandchild_name: str | None, media_files: list[Path], video_files: list[Path], subdir_meta: dict[str, Any] | None, grandchild_meta: dict[str, Any] | None, inherited_errors: list[dict[str, str]], db_path: Path | None, drafts_dir: Path | None, calendar_path: Path | None, template_id: str) -> InboxBatch",
+          "lines": [
+            419,
+            595
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_try_load_meta",
+          "signature": "def _try_load_meta(meta_path: Path) -> tuple[dict[str, Any] | None, list[dict[str, str]]]",
+          "lines": [
+            598,
+            602
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_scan_dir_contents",
+          "signature": "def _scan_dir_contents(directory: Path, inbox_root: Path) -> tuple[list[Path], list[Path], list[Path], Path | None, list[dict[str, str]]]",
+          "lines": [
+            605,
+            679
+          ],
+          "doc_head": "Read immediate non-hidden entries inside ``directory``."
+        },
+        {
+          "kind": "function",
+          "name": "discover_inbox_batches",
+          "signature": "def discover_inbox_batches(inbox_root: Path, *, db_path: Path | None=None, drafts_dir: Path | None=None, calendar_path: Path | None=None, template_id: str='ig_cosplay_event_v1') -> ScanReport",
+          "lines": [
+            682,
+            799
+          ],
+          "doc_head": "Read-only 2-level scan of ``media_inbox/`` returning a structured ``ScanReport``."
+        }
+      ]
+    },
+    "src/darui/core/media_prep.py": {
+      "sha256": "sha256:448650089278dbcf6eefbe84ebd2dffd554e69f1974329a562dd7724b1f9bf69",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "PreparedMedia",
+          "methods": [],
+          "lines": [
+            40,
+            48
+          ],
+          "doc_head": "Single prepared JPEG output derived read-only from a source image (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "PrepareMediaResult",
+          "methods": [],
+          "lines": [
+            52,
+            56
+          ],
+          "doc_head": "Output bundle from ``prepare_media()`` (§4.7)."
+        },
+        {
+          "kind": "function",
+          "name": "_ensure_heif_registered",
+          "signature": "def _ensure_heif_registered() -> None",
+          "lines": [
+            59,
+            70
+          ],
+          "doc_head": "Safely register ``pillow-heif`` opener once if available."
+        },
+        {
+          "kind": "function",
+          "name": "_validate_job_id",
+          "signature": "def _validate_job_id(job_id: str) -> str",
+          "lines": [
+            73,
+            86
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_source_paths",
+          "signature": "def _validate_source_paths(media_paths: Sequence[Path | str], inbox_root: Path | None) -> list[Path]",
+          "lines": [
+            89,
+            162
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_to_white_rgb",
+          "signature": "def _to_white_rgb(image: Image.Image) -> Image.Image",
+          "lines": [
+            165,
+            179
+          ],
+          "doc_head": "Flatten alpha/palette transparency onto ``#FFFFFF`` and return a fresh RGB image."
+        },
+        {
+          "kind": "function",
+          "name": "_center_crop",
+          "signature": "def _center_crop(image: Image.Image, aspect_ratio: str) -> Image.Image",
+          "lines": [
+            182,
+            196
+          ],
+          "doc_head": "Center-crop ``image`` to the target ratio (within <= 1 px rounding)."
+        },
+        {
+          "kind": "function",
+          "name": "_encode_jpeg_adaptive",
+          "signature": "def _encode_jpeg_adaptive(image: Image.Image) -> tuple[bytes, int, int]",
+          "lines": [
+            199,
+            218
+          ],
+          "doc_head": "Encode RGB image as clean JPEG within ``MAX_PREPARED_BYTES``."
+        },
+        {
+          "kind": "function",
+          "name": "_process_single_image",
+          "signature": "def _process_single_image(source_path: Path, aspect_ratio: AspectRatio) -> tuple[bytes, int, int, list[str]]",
+          "lines": [
+            221,
+            258
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_atomic_swap_dir",
+          "signature": "def _atomic_swap_dir(tmp_dir: Path, target_dir: Path, bak_dir: Path) -> None",
+          "lines": [
+            261,
+            281
+          ],
+          "doc_head": "Atomically replace ``target_dir`` with ``tmp_dir`` via ``.bak_`` rename."
+        },
+        {
+          "kind": "function",
+          "name": "prepare_media",
+          "signature": "def prepare_media(media_paths: Sequence[Path | str], job_id: str, *, aspect_ratio: AspectRatio='original', runtime_root: Path=Path('.runtime'), inbox_root: Path | None=None) -> PrepareMediaResult",
+          "lines": [
+            284,
+            349
+          ],
+          "doc_head": "Prepare 1..20 static images into clean RGB JPEGs under ``<runtime>/prepared/<job_id>/``."
+        }
+      ]
+    },
+    "src/darui/core/schemas.py": {
+      "sha256": "sha256:c16615c9e604452b3f8371ace007a97a0ed1d9a6c6fb67fa25e4f09f4bd23e2f",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "ValidationErrorDetail",
+          "methods": [],
+          "lines": [
+            95,
+            103
+          ],
+          "doc_head": "Single validation error item inside ``ValidationErrorEnvelope`` (§4.3)."
+        },
+        {
+          "kind": "class",
+          "name": "ValidationErrorEnvelope",
+          "methods": [
+            "to_dict",
+            "to_json"
+          ],
+          "lines": [
+            106,
+            118
+          ],
+          "doc_head": "Unified JSON error envelope serialized at CLI/TUI boundaries (§4.3)."
+        },
+        {
+          "kind": "function",
+          "name": "build_error_envelope",
+          "signature": "def build_error_envelope(errors: list[ValidationErrorDetail]) -> ValidationErrorEnvelope",
+          "lines": [
+            121,
+            125
+          ],
+          "doc_head": "Build a ``ValidationErrorEnvelope`` from a list of error details."
+        },
+        {
+          "kind": "function",
+          "name": "build_single_error_envelope",
+          "signature": "def build_single_error_envelope(code: str, field: str | None, message: str, expected_format: str | None=None) -> ValidationErrorEnvelope",
+          "lines": [
+            128,
+            144
+          ],
+          "doc_head": "Build a ``ValidationErrorEnvelope`` containing a single error detail."
+        },
+        {
+          "kind": "class",
+          "name": "DaruiError",
+          "methods": [
+            "__init__",
+            "to_envelope",
+            "to_json"
+          ],
+          "lines": [
+            147,
+            172
+          ],
+          "doc_head": "Base structured exception carrying error code, field, and message (§4.3)."
+        },
+        {
+          "kind": "class",
+          "name": "DaruiValidationError",
+          "methods": [
+            "__init__",
+            "to_envelope"
+          ],
+          "lines": [
+            175,
+            189
+          ],
+          "doc_head": "Structured validation exception wrapping a ``ValidationErrorEnvelope`` (§4.3)."
+        },
+        {
+          "kind": "function",
+          "name": "_raise_validation_error",
+          "signature": "def _raise_validation_error(code: str, field: str | None, message: str, expected_format: str | None=None) -> None",
+          "lines": [
+            192,
+            205
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_map_pydantic_error_detail",
+          "signature": "def _map_pydantic_error_detail(err: dict[str, Any], *, required_fields: frozenset[str]) -> ValidationErrorDetail",
+          "lines": [
+            208,
+            234
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_pydantic_error_to_darui",
+          "signature": "def _pydantic_error_to_darui(exc: PydanticValidationError, *, required_fields: frozenset[str]=frozenset()) -> DaruiValidationError",
+          "lines": [
+            237,
+            246
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "_StrictDaruiModel",
+          "methods": [
+            "__init__",
+            "model_validate"
+          ],
+          "lines": [
+            249,
+            270
+          ],
+          "doc_head": "Base model enforcing strict mode, no extra keys, and DaruiValidationError."
+        },
+        {
+          "kind": "function",
+          "name": "validate_handle",
+          "signature": "def validate_handle(value: Any, *, field: str='coser_handle') -> str",
+          "lines": [
+            273,
+            295
+          ],
+          "doc_head": "Strictly validate an IG handle without leading ``@`` (§1.4, FR-02)."
+        },
+        {
+          "kind": "function",
+          "name": "normalize_tui_handle",
+          "signature": "def normalize_tui_handle(raw_handle: str | None=None, *, coser_handle: str | None=None, field: str='coser_handle') -> str",
+          "lines": [
+            298,
+            332
+          ],
+          "doc_head": "Normalize interactive TUI handle input by stripping at most one leading ``@`` (§1.4, AC-09, AC-39)."
+        },
+        {
+          "kind": "function",
+          "name": "_validate_optional_text",
+          "signature": "def _validate_optional_text(value: Any, *, field: str) -> str | None",
+          "lines": [
+            335,
+            351
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_iso_datetime",
+          "signature": "def _validate_iso_datetime(value: Any, *, field: str) -> str | None",
+          "lines": [
+            354,
+            377
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_positive_finite_float",
+          "signature": "def _validate_positive_finite_float(value: Any, *, field: str) -> float | None",
+          "lines": [
+            380,
+            390
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_normalize_hashtag_list",
+          "signature": "def _normalize_hashtag_list(value: Any, *, field: str='extra_hashtags') -> list[str]",
+          "lines": [
+            393,
+            412
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "UserTag",
+          "methods": [
+            "_check_username",
+            "_check_coord"
+          ],
+          "lines": [
+            415,
+            436
+          ],
+          "doc_head": "Instagram photo user tag with normalized coordinates in ``[0.0, 1.0]`` (§4.1)."
+        },
+        {
+          "kind": "class",
+          "name": "PostPayload",
+          "methods": [
+            "_check_template_id",
+            "_check_coser_handle",
+            "_check_collaborator",
+            "_check_photo_tag_handles",
+            "_check_mentions",
+            "_check_month_abbr",
+            "_check_event_code",
+            "_check_optional_names",
+            "_check_extra_hashtags",
+            "_check_media_paths",
+            "_check_schedule_times",
+            "_check_schedule_interval_hours",
+            "_check_cross_fields"
+          ],
+          "lines": [
+            439,
+            640
+          ],
+          "doc_head": "Strict payload schema for draft, queue, stage token, and publish flows (FR-02, §4.1)."
+        },
+        {
+          "kind": "class",
+          "name": "ExecutionOptions",
+          "methods": [],
+          "lines": [
+            643,
+            649
+          ],
+          "doc_head": "Execution flags controlling draft override, dry-run, and track selection (§4.1)."
+        },
+        {
+          "kind": "class",
+          "name": "BatchMeta",
+          "methods": [
+            "_check_coser_handle",
+            "_check_collaborator",
+            "_check_photo_tag_handle",
+            "_check_extra_hashtags",
+            "_check_schedule_interval_hours",
+            "to_payload_fields"
+          ],
+          "lines": [
+            652,
+            731
+          ],
+          "doc_head": "Strict 16-key allowlist schema for ``batch_meta.yaml`` (§4.2)."
+        },
+        {
+          "kind": "function",
+          "name": "validate_template_id_exists",
+          "signature": "def validate_template_id_exists(template_id: str, templates_dir: Path) -> Path",
+          "lines": [
+            734,
+            758
+          ],
+          "doc_head": "Verify that ``<templates_dir>/<template_id>.yaml`` exists (EC-10)."
+        },
+        {
+          "kind": "function",
+          "name": "validate_post_payload",
+          "signature": "def validate_post_payload(data: dict[str, Any], *, templates_dir: Path | None=None) -> PostPayload",
+          "lines": [
+            761,
+            770
+          ],
+          "doc_head": "Validate raw dict into ``PostPayload``, optionally checking template existence."
+        },
+        {
+          "kind": "function",
+          "name": "validate_execution_options",
+          "signature": "def validate_execution_options(data: dict[str, Any]) -> ExecutionOptions",
+          "lines": [
+            773,
+            775
+          ],
+          "doc_head": "Validate raw dict into ``ExecutionOptions``."
+        }
+      ]
+    },
+    "src/darui/core/templates.py": {
+      "sha256": "sha256:922d5c2211c5e475e30d2e7c1f00382653aead98ce6f600021e052a4cf4e7229",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "CaptionTemplate",
+          "methods": [],
+          "lines": [
+            42,
+            50
+          ],
+          "doc_head": "Validated YAML caption template definition (§4.6)."
+        },
+        {
+          "kind": "class",
+          "name": "RenderedCaption",
+          "methods": [],
+          "lines": [
+            54,
+            61
+          ],
+          "doc_head": "Rendered Instagram caption with normalized hashtags and mention segments (§4.7)."
+        },
+        {
+          "kind": "function",
+          "name": "_raise_error",
+          "signature": "def _raise_error(code: str, field: str | None, message: str, expected_format: str | None=None) -> None",
+          "lines": [
+            64,
+            77
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_assert_no_braces",
+          "signature": "def _assert_no_braces(text: str, *, field: str) -> None",
+          "lines": [
+            80,
+            86
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_str_list",
+          "signature": "def _validate_str_list(value: Any, *, field: str, default_empty: bool=False) -> tuple[str, ...]",
+          "lines": [
+            89,
+            98
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_template_id",
+          "signature": "def _validate_template_id(template_id: Any) -> str",
+          "lines": [
+            101,
+            114
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_compile_jinja",
+          "signature": "def _compile_jinja(source: str, *, label: str) -> Any",
+          "lines": [
+            117,
+            125
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_template",
+          "signature": "def load_template(template_id: str, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR) -> CaptionTemplate",
+          "lines": [
+            128,
+            244
+          ],
+          "doc_head": "Load and validate a YAML caption template by ``template_id`` (EC-13..EC-15)."
+        },
+        {
+          "kind": "function",
+          "name": "_normalize_render_handle",
+          "signature": "def _normalize_render_handle(value: Any, *, field: str) -> str",
+          "lines": [
+            247,
+            251
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_render_jinja",
+          "signature": "def _render_jinja(template_str: str, context: dict[str, Any], *, label: str) -> str",
+          "lines": [
+            254,
+            263
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "normalize_hashtags",
+          "signature": "def normalize_hashtags(raw_tags: Sequence[str]) -> list[str]",
+          "lines": [
+            266,
+            305
+          ],
+          "doc_head": "Validate and case-insensitively deduplicate hashtags preserving first-seen casing."
+        },
+        {
+          "kind": "function",
+          "name": "build_mention_segments",
+          "signature": "def build_mention_segments(text: str) -> list[tuple[Literal['text', 'mention'], str]]",
+          "lines": [
+            308,
+            320
+          ],
+          "doc_head": "Split rendered caption text into ``('text' | 'mention', chunk)`` segments."
+        },
+        {
+          "kind": "function",
+          "name": "render_caption",
+          "signature": "def render_caption(template_id: str, payload: PostPayload, *, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, hashtag_placement: Literal['block', 'inline'] | None=None, mention_mode: Literal['typeahead', 'plain'] | None=None) -> RenderedCaption",
+          "lines": [
+            323,
+            438
+          ],
+          "doc_head": "Render ``payload`` with ``template_id`` via Jinja2 ``SandboxedEnvironment`` (FR-03)."
+        }
+      ]
+    },
+    "src/darui/core/verifier.py": {
+      "sha256": "sha256:93847017e2096a7403588c8607cadca7f2499342f53a79624d1fab9b0350d24b",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "VerificationIssue",
+          "methods": [],
+          "lines": [
+            46,
+            52
+          ],
+          "doc_head": "Single verification error or warning entry (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "VerificationReport",
+          "methods": [],
+          "lines": [
+            59,
+            65
+          ],
+          "doc_head": "Structured pre-stage verification report (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "EventEntry",
+          "methods": [
+            "identifiers"
+          ],
+          "lines": [
+            69,
+            79
+          ],
+          "doc_head": "Single event entry loaded from ``config/events_calendar.yaml`` (§4.6)."
+        },
+        {
+          "kind": "class",
+          "name": "EventCalendar",
+          "methods": [
+            "find_event"
+          ],
+          "lines": [
+            83,
+            97
+          ],
+          "doc_head": "Validated event calendar configuration (§4.6)."
+        },
+        {
+          "kind": "function",
+          "name": "_raise_calendar_error",
+          "signature": "def _raise_calendar_error(code: str, field: str | None, message: str) -> None",
+          "lines": [
+            100,
+            107
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_calendar_date",
+          "signature": "def _parse_calendar_date(raw: Any, *, field: str) -> date",
+          "lines": [
+            110,
+            140
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_day_num",
+          "signature": "def _parse_day_num(raw_key: Any, *, field: str) -> int",
+          "lines": [
+            143,
+            166
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_event_entry",
+          "signature": "def _parse_event_entry(raw_code: Any, raw_entry: Any) -> EventEntry",
+          "lines": [
+            169,
+            227
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_events_calendar",
+          "signature": "def load_events_calendar(path: Path | str=DEFAULT_CALENDAR_PATH) -> EventCalendar",
+          "lines": [
+            230,
+            307
+          ],
+          "doc_head": "Load and validate ``events_calendar.yaml`` (EC-18, EC-20, EC-21)."
+        },
+        {
+          "kind": "function",
+          "name": "_payload_date",
+          "signature": "def _payload_date(payload: PostPayload) -> date",
+          "lines": [
+            310,
+            311
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_collect_handles_to_verify",
+          "signature": "def _collect_handles_to_verify(payload: PostPayload) -> list[str]",
+          "lines": [
+            314,
+            331
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "verify_calendar_and_hashtags",
+          "signature": "def verify_calendar_and_hashtags(payload: PostPayload, caption: RenderedCaption, calendar: EventCalendar) -> list[VerificationIssue]",
+          "lines": [
+            334,
+            424
+          ],
+          "doc_head": "Cross-check event code/day/date and event hashtags against ``calendar`` (FR-04)."
+        },
+        {
+          "kind": "function",
+          "name": "verify_exif_dates",
+          "signature": "def verify_exif_dates(payload: PostPayload, exif_summary: ExifSummary, *, options: ExecutionOptions | None=None, max_day_diff: int=DEFAULT_EXIF_MAX_DAY_DIFF) -> list[VerificationIssue]",
+          "lines": [
+            427,
+            483
+          ],
+          "doc_head": "Compare non-None per-file EXIF capture dates against the payload date (FR-04, EC-17)."
+        },
+        {
+          "kind": "function",
+          "name": "_call_with_timeout_sync",
+          "signature": "def _call_with_timeout_sync(verifier: SyncHandleVerifier, handle: str, timeout_sec: float) -> HandleVerifyStatus",
+          "lines": [
+            486,
+            501
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_handle_issue_for_not_found",
+          "signature": "def _handle_issue_for_not_found(handle: str, coser_handle: str) -> VerificationIssue",
+          "lines": [
+            504,
+            511
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_handle_issue_for_skipped",
+          "signature": "def _handle_issue_for_skipped(handle: str, detail: str) -> VerificationIssue",
+          "lines": [
+            514,
+            520
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "verify_handles_sync",
+          "signature": "def verify_handles_sync(payload: PostPayload, handle_verifier: SyncHandleVerifier, *, timeout_sec: float=DEFAULT_HANDLE_TIMEOUT_SEC, retry_delay_sec: float=DEFAULT_HANDLE_RETRY_DELAY_SEC, max_retries: int=DEFAULT_HANDLE_MAX_RETRIES) -> list[VerificationIssue]",
+          "lines": [
+            523,
+            556
+          ],
+          "doc_head": "Verify payload IG handles synchronously with timeout and retry (FR-04, EC-19)."
+        },
+        {
+          "kind": "function",
+          "name": "_invoke_verifier_async",
+          "signature": "def _invoke_verifier_async(verifier: HandleVerifier, handle: str) -> HandleVerifyStatus",
+          "lines": [
+            559,
+            566
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "verify_handles_async",
+          "signature": "def verify_handles_async(payload: PostPayload, handle_verifier: HandleVerifier, *, timeout_sec: float=DEFAULT_HANDLE_TIMEOUT_SEC, retry_delay_sec: float=DEFAULT_HANDLE_RETRY_DELAY_SEC, max_retries: int=DEFAULT_HANDLE_MAX_RETRIES) -> list[VerificationIssue]",
+          "lines": [
+            569,
+            607
+          ],
+          "doc_head": "Verify payload IG handles asynchronously with timeout and retry (FR-04, EC-19)."
+        },
+        {
+          "kind": "function",
+          "name": "_build_report",
+          "signature": "def _build_report(issues: list[VerificationIssue]) -> VerificationReport",
+          "lines": [
+            610,
+            618
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_calendar_error_to_report",
+          "signature": "def _calendar_error_to_report(exc: DaruiValidationError) -> VerificationReport",
+          "lines": [
+            621,
+            631
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "verify_post",
+          "signature": "def verify_post(payload: PostPayload, caption: RenderedCaption, exif_summary: ExifSummary, *, options: ExecutionOptions | None=None, calendar_path: Path | str=DEFAULT_CALENDAR_PATH, calendar: EventCalendar | None=None, handle_verifier: SyncHandleVerifier | None=None, handle_timeout_sec: float=DEFAULT_HANDLE_TIMEOUT_SEC, handle_retry_delay_sec: float=DEFAULT_HANDLE_RETRY_DELAY_SEC, handle_max_retries: int=DEFAULT_HANDLE_MAX_RETRIES) -> VerificationReport",
+          "lines": [
+            634,
+            676
+          ],
+          "doc_head": "Run calendar, hashtag, EXIF date, and optional handle verification (FR-04)."
+        },
+        {
+          "kind": "function",
+          "name": "verify_post_async",
+          "signature": "def verify_post_async(payload: PostPayload, caption: RenderedCaption, exif_summary: ExifSummary, *, options: ExecutionOptions | None=None, calendar_path: Path | str=DEFAULT_CALENDAR_PATH, calendar: EventCalendar | None=None, handle_verifier: HandleVerifier | None=None, handle_timeout_sec: float=DEFAULT_HANDLE_TIMEOUT_SEC, handle_retry_delay_sec: float=DEFAULT_HANDLE_RETRY_DELAY_SEC, handle_max_retries: int=DEFAULT_HANDLE_MAX_RETRIES) -> VerificationReport",
+          "lines": [
+            679,
+            721
+          ],
+          "doc_head": "Async variant of ``verify_post`` supporting sync or async ``handle_verifier`` (FR-04)."
+        }
+      ]
+    },
+    "src/darui/execution/__init__.py": {
+      "sha256": "sha256:ac78b4c4168773610f9fef98bf712df73b31782cd48e23002504dc71374e5fcf",
+      "symbols": []
+    },
+    "src/darui/execution/cdp_adapter.py": {
+      "sha256": "sha256:91e27acedc6b03d214d78daf553ea6820a38a663ff25593f2ba96213665abf6e",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "CdpPublishResult",
+          "methods": [],
+          "lines": [
+            46,
+            55
+          ],
+          "doc_head": "Result returned by ``InstagramCdpAdapter`` publish or native-schedule actions."
+        },
+        {
+          "kind": "function",
+          "name": "load_selector_map",
+          "signature": "def load_selector_map(selectors_path: Path | str=DEFAULT_SELECTORS_PATH) -> dict[str, list[str]]",
+          "lines": [
+            58,
+            75
+          ],
+          "doc_head": "Load all Instagram Web DOM selector lists from ``config/ig_selectors.yaml`` (§4.6)."
+        },
+        {
+          "kind": "function",
+          "name": "_option_matches_handle",
+          "signature": "def _option_matches_handle(raw_text: str, target_handle: str) -> bool",
+          "lines": [
+            78,
+            88
+          ],
+          "doc_head": "Return ``True`` iff option text contains an exact case-insensitive handle match."
+        },
+        {
+          "kind": "function",
+          "name": "_extract_post_permalink",
+          "signature": "def _extract_post_permalink(url: str) -> tuple[str | None, str | None]",
+          "lines": [
+            91,
+            96
+          ],
+          "doc_head": "Extract ``(media_id, permalink)`` if the page URL directly exposes a post/reel URL."
+        },
+        {
+          "kind": "function",
+          "name": "_partition_datetime_selectors",
+          "signature": "def _partition_datetime_selectors(selectors: Sequence[str]) -> tuple[list[str], list[str]]",
+          "lines": [
+            99,
+            109
+          ],
+          "doc_head": "Split YAML ``schedule_datetime`` selectors into date and time groups."
+        },
+        {
+          "kind": "class",
+          "name": "InstagramCdpAdapter",
+          "methods": [
+            "__init__",
+            "endpoint",
+            "_selectors",
+            "_check_auth_challenge",
+            "_find_first_visible",
+            "_find_matching_option",
+            "_type_caption",
+            "_apply_photo_tags",
+            "_apply_collaborator",
+            "_configure_schedule",
+            "_run_with_page",
+            "_execute",
+            "publish_post",
+            "schedule_native_post"
+          ],
+          "lines": [
+            112,
+            593
+          ],
+          "doc_head": "Drives Instagram Web over Chrome CDP ``:9222`` using externalized YAML selectors."
+        }
+      ]
+    },
+    "src/darui/execution/ig_graph_client.py": {
+      "sha256": "sha256:fe1e2dbb2fc6e77dcc0ada9aae1271695e603528a5403b77c9a241178c33c60f",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_install_redaction_filter",
+          "signature": "def _install_redaction_filter(target_logger: logging.Logger) -> None",
+          "lines": [
+            33,
+            35
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_now_utc",
+          "signature": "def _now_utc(now: dt.datetime | None=None) -> dt.datetime",
+          "lines": [
+            65,
+            70
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_utc_iso",
+          "signature": "def _parse_utc_iso(value: str, *, field: str='expires_at_utc') -> dt.datetime",
+          "lines": [
+            73,
+            93
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_sanitize_secret",
+          "signature": "def _sanitize_secret(text: str, *secrets: str | None) -> str",
+          "lines": [
+            96,
+            105
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_extract_meta_error",
+          "signature": "def _extract_meta_error(response: httpx.Response) -> tuple[int | None, str]",
+          "lines": [
+            108,
+            120
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "TokenRecord",
+          "methods": [
+            "__repr__",
+            "to_dict",
+            "expires_datetime",
+            "days_remaining",
+            "is_expiring_soon",
+            "has_business_discovery"
+          ],
+          "lines": [
+            124,
+            166
+          ],
+          "doc_head": "Instagram Graph API token file schema (§4.6)."
+        },
+        {
+          "kind": "class",
+          "name": "TokenStatus",
+          "methods": [],
+          "lines": [
+            170,
+            178
+          ],
+          "doc_head": "Health check summary for ``.runtime/ig_api_token.json`` (FR-09, EC-53, EC-55)."
+        },
+        {
+          "kind": "class",
+          "name": "GraphPublishResult",
+          "methods": [],
+          "lines": [
+            182,
+            188
+          ],
+          "doc_head": "Result returned by official Instagram Graph API publish operations."
+        },
+        {
+          "kind": "class",
+          "name": "BusinessDiscoveryProfile",
+          "methods": [],
+          "lines": [
+            192,
+            197
+          ],
+          "doc_head": "Minimal profile returned by optional L2 ``business_discovery`` lookup."
+        },
+        {
+          "kind": "function",
+          "name": "_normalize_explicit_tag",
+          "signature": "def _normalize_explicit_tag(item: UserTag | Mapping[str, Any], index: int) -> dict[str, Any]",
+          "lines": [
+            200,
+            226
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "merge_user_tags",
+          "signature": "def merge_user_tags(user_tags: Sequence[UserTag | Mapping[str, Any]] | None=None, photo_tag_handles: Sequence[str] | None=None, scope: Literal['first', 'all']='first', *, photo_count: int=1) -> list[list[dict[str, Any]]]",
+          "lines": [
+            229,
+            283
+          ],
+          "doc_head": "Merge explicit ``user_tags`` and ``photo_tag_handles`` per photo (FR-07 #3, EC-37, EC-38)."
+        },
+        {
+          "kind": "function",
+          "name": "ensure_token_file_permissions",
+          "signature": "def ensure_token_file_permissions(token_path: Path) -> None",
+          "lines": [
+            286,
+            305
+          ],
+          "doc_head": "Tighten token file permissions to ``0o600`` (EC-55)."
+        },
+        {
+          "kind": "function",
+          "name": "load_token",
+          "signature": "def load_token(token_path: Path=DEFAULT_TOKEN_PATH) -> TokenRecord",
+          "lines": [
+            308,
+            397
+          ],
+          "doc_head": "Load and validate ``.runtime/ig_api_token.json`` while enforcing ``0o600`` (EC-53, EC-55)."
+        },
+        {
+          "kind": "function",
+          "name": "save_token_atomic",
+          "signature": "def save_token_atomic(record: TokenRecord, token_path: Path=DEFAULT_TOKEN_PATH) -> None",
+          "lines": [
+            400,
+            453
+          ],
+          "doc_head": "Atomically write ``TokenRecord`` with ``flock`` + ``tempfile`` + ``os.replace`` at ``0o600`` (EC-54)."
+        },
+        {
+          "kind": "function",
+          "name": "check_token_health",
+          "signature": "def check_token_health(token_path: Path=DEFAULT_TOKEN_PATH, *, warn_days: int=DEFAULT_EXPIRING_WARN_DAYS, now: dt.datetime | None=None) -> TokenStatus",
+          "lines": [
+            456,
+            498
+          ],
+          "doc_head": "Inspect token file existence, permissions, expiry, and L2 availability (FR-09)."
+        },
+        {
+          "kind": "function",
+          "name": "refresh_token",
+          "signature": "def refresh_token(token_path: Path=DEFAULT_TOKEN_PATH, *, force: bool=False, threshold_days: int=DEFAULT_REFRESH_THRESHOLD_DAYS, refresh_url: str=IG_REFRESH_TOKEN_URL, timeout_sec: float=DEFAULT_REQUEST_TIMEOUT_SEC, retry_delays: Sequence[float]=DEFAULT_REFRESH_RETRY_DELAYS, domain_guard: DomainGuard | None=None, transport: httpx.AsyncBaseTransport | None=None, now: dt.datetime | None=None) -> TokenRecord",
+          "lines": [
+            501,
+            663
+          ],
+          "doc_head": "Refresh long-lived Instagram access token via Meta spec endpoint (FR-09, AC-34, EC-46)."
+        },
+        {
+          "kind": "class",
+          "name": "IgGraphClient",
+          "methods": [
+            "__init__",
+            "from_token_file",
+            "_sanitize",
+            "_request_json",
+            "create_media_container",
+            "poll_container_status",
+            "publish_media_container",
+            "get_media_permalink",
+            "publish_single",
+            "publish_carousel",
+            "publish",
+            "business_discovery"
+          ],
+          "lines": [
+            666,
+            1109
+          ],
+          "doc_head": "Async official Instagram Graph API v22.0 client (FR-07 #4, AC-26, EC-39, EC-42)."
+        }
+      ]
+    },
+    "src/darui/execution/router.py": {
+      "sha256": "sha256:6d5bd43a468b6434bc943b85f6e3231ccb5035ac503109a65c6b60657411becb",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "StageResult",
+          "methods": [],
+          "lines": [
+            68,
+            75
+          ],
+          "doc_head": "Output returned by ``stage_job()`` (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "PublishResult",
+          "methods": [],
+          "lines": [
+            79,
+            88
+          ],
+          "doc_head": "Output returned by ``confirm_job()`` and ``execute_job()`` (§4.7)."
+        },
+        {
+          "kind": "function",
+          "name": "_ensure_utc",
+          "signature": "def _ensure_utc(now: dt.datetime | None=None) -> dt.datetime",
+          "lines": [
+            91,
+            96
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_ig_native_window",
+          "signature": "def _validate_ig_native_window(target: dt.datetime, now_utc: dt.datetime) -> None",
+          "lines": [
+            99,
+            110
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "compute_staggered_schedule",
+          "signature": "def compute_staggered_schedule(batches: Sequence[str], start_at: str | dt.datetime, interval_hours: float, *, schedule_mode: Literal['local_queue', 'ig_native']='local_queue', now: dt.datetime | None=None) -> dict[str, str]",
+          "lines": [
+            113,
+            142
+          ],
+          "doc_head": "Assign staggered UTC ``schedule_at`` timestamps ascending by ``batch_id`` (FR-07)."
+        },
+        {
+          "kind": "function",
+          "name": "_normalize_and_validate_matrix",
+          "signature": "def _normalize_and_validate_matrix(payload: PostPayload, options: ExecutionOptions, *, allow_cdp_fallback: bool, now_utc: dt.datetime) -> tuple[ExecutionOptions, str]",
+          "lines": [
+            145,
+            205
+          ],
+          "doc_head": "Validate ``schedule_mode × execution_mode`` matrix and dynamic time windows."
+        },
+        {
+          "kind": "function",
+          "name": "_insert_staging_log",
+          "signature": "def _insert_staging_log(db_path: Path | str, *, job_id: str, upload: TempUploadResult, uploaded_at_utc: str) -> int",
+          "lines": [
+            208,
+            235
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_mark_staging_deleted",
+          "signature": "def _mark_staging_deleted(db_path: Path | str, *, log_id: int, deleted_at_utc: str | None=None, cleanup_error: str | None=None) -> None",
+          "lines": [
+            238,
+            257
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_update_job_status",
+          "signature": "def _update_job_status(db_path: Path | str, *, job_id: str, status: str, now_utc_str: str, track_used: str | None=None, ig_media_id: str | None=None, ig_permalink: str | None=None, error_code: str | None=None, error_message: str | None=None, lease_until_utc: str | None=None, scheduled_at_utc: str | None=None, retry_count: int | None=None) -> None",
+          "lines": [
+            260,
+            315
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_load_job_row",
+          "signature": "def _load_job_row(db_path: Path | str, job_id: str) -> sqlite3.Row",
+          "lines": [
+            318,
+            333
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cleanup_prepared_dir",
+          "signature": "def _cleanup_prepared_dir(runtime_root: Path, job_id: str) -> None",
+          "lines": [
+            336,
+            338
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_cleanup_staged_uploads",
+          "signature": "def _cleanup_staged_uploads(storage: TempMediaStorage, db_path: Path | str, staged_entries: Sequence[tuple[TempUploadResult, int]], *, now: dt.datetime | None=None) -> None",
+          "lines": [
+            341,
+            365
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_derive_batch_id",
+          "signature": "def _derive_batch_id(payload: PostPayload, batch_id: str | None) -> str",
+          "lines": [
+            368,
+            375
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "stage_job",
+          "signature": "def stage_job(payload: PostPayload, options: ExecutionOptions, *, db_path: Path | str=DEFAULT_DB_PATH, fingerprint_sha256: str, allow_cdp_fallback: bool=False, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, batch_id: str | None=None, ttl_seconds: int=TOKEN_TTL_SECONDS, now: dt.datetime | None=None) -> StageResult",
+          "lines": [
+            378,
+            473
+          ],
+          "doc_head": "Create a ``PENDING_APPROVAL`` job and single-use CSPRNG approval token (FR-07 #1)."
+        },
+        {
+          "kind": "function",
+          "name": "_validate_dry_run_requests",
+          "signature": "def _validate_dry_run_requests(payload: PostPayload, public_urls: Sequence[str], caption: str) -> list[dict[str, Any]]",
+          "lines": [
+            476,
+            510
+          ],
+          "doc_head": "Assemble and validate Graph API request bodies without making external calls."
+        },
+        {
+          "kind": "function",
+          "name": "_check_source_media_exists",
+          "signature": "def _check_source_media_exists(media_paths: Sequence[Path]) -> list[Path]",
+          "lines": [
+            513,
+            515
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_merged_cdp_photo_tags",
+          "signature": "def _merged_cdp_photo_tags(payload: PostPayload) -> list[str]",
+          "lines": [
+            518,
+            525
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_run_dry_run",
+          "signature": "def _run_dry_run(*, job_id: str, payload: PostPayload, db_path: Path | str, storage: TempMediaStorage, runtime_root: Path, inbox_root: Path | None, templates_dir: Path | str, now_utc: dt.datetime) -> PublishResult",
+          "lines": [
+            528,
+            597
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "confirm_job",
+          "signature": "def confirm_job(job_id: str, confirm_token: str | None, *, db_path: Path | str=DEFAULT_DB_PATH, storage: TempMediaStorage | None=None, graph_client: IgGraphClient | None=None, cdp_adapter: InstagramCdpAdapter | None=None, allow_cdp_fallback: bool=False, runtime_root: Path=DEFAULT_RUNTIME_ROOT, inbox_root: Path | None=None, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, now: dt.datetime | None=None) -> PublishResult",
+          "lines": [
+            600,
+            702
+          ],
+          "doc_head": "Atomically consume ``confirm_token`` and dispatch job per execution matrix (FR-07 #2)."
+        },
+        {
+          "kind": "function",
+          "name": "_record_success",
+          "signature": "def _record_success(*, db_path: Path | str, job_id: str, batch_id: str, fingerprint_sha256: str, payload: PostPayload, status: Literal['PUBLISHED', 'SCHEDULED_ON_IG'], track_used: str, ig_media_id: str | None, ig_permalink: str | None, now_utc: dt.datetime) -> PublishResult",
+          "lines": [
+            705,
+            746
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_handle_cdp_result",
+          "signature": "def _handle_cdp_result(*, cdp_res: CdpPublishResult, db_path: Path | str, job_id: str, batch_id: str, fingerprint_sha256: str, payload: PostPayload, now_utc: dt.datetime) -> PublishResult",
+          "lines": [
+            749,
+            811
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_handle_official_error",
+          "signature": "def _handle_official_error(*, exc: DaruiError, db_path: Path | str, job_id: str, schedule_mode: str, retry_count: int, max_retries: int, now_utc: dt.datetime) -> PublishResult",
+          "lines": [
+            814,
+            891
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "execute_job",
+          "signature": "def execute_job(job_id: str, *, db_path: Path | str=DEFAULT_DB_PATH, storage: TempMediaStorage | None=None, graph_client: IgGraphClient | None=None, cdp_adapter: InstagramCdpAdapter | None=None, allow_cdp_fallback: bool=False, runtime_root: Path=DEFAULT_RUNTIME_ROOT, inbox_root: Path | None=None, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, now: dt.datetime | None=None) -> PublishResult",
+          "lines": [
+            894,
+            1127
+          ],
+          "doc_head": "Execute a confirmed job across official Graph API, CDP fallback, or ``ig_native``."
+        }
+      ]
+    },
+    "src/darui/health.py": {
+      "sha256": "sha256:b64b387141bd68a716f0a1b5c137da2b00188ea4ed50347a4588598e02449b6a",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "build_health_payload",
+          "signature": "def build_health_payload() -> dict[str, Any]",
+          "lines": [
+            14,
+            20
+          ],
+          "doc_head": "Return deterministic JSON payload for ``GET /healthz``."
+        },
+        {
+          "kind": "class",
+          "name": "HealthRequestHandler",
+          "methods": [
+            "do_GET",
+            "log_message"
+          ],
+          "lines": [
+            23,
+            45
+          ],
+          "doc_head": "Minimal read-only handler serving ``GET /healthz``."
+        },
+        {
+          "kind": "function",
+          "name": "create_health_server",
+          "signature": "def create_health_server(host: str='127.0.0.1', port: int=8080) -> ThreadingHTTPServer",
+          "lines": [
+            48,
+            50
+          ],
+          "doc_head": "Create a configured ``ThreadingHTTPServer`` serving ``/healthz``."
+        },
+        {
+          "kind": "function",
+          "name": "serve_health",
+          "signature": "def serve_health(host: str='127.0.0.1', port: int=8080) -> None",
+          "lines": [
+            53,
+            61
+          ],
+          "doc_head": "Run the health probe HTTP server until interrupted."
+        }
+      ]
+    },
+    "src/darui/providers/__init__.py": {
+      "sha256": "sha256:9423e7819501db70a3c06ae0d71fe7cff0c7f91d7567a5165e82e1da5d8feddd",
+      "symbols": []
+    },
+    "src/darui/providers/base.py": {
+      "sha256": "sha256:96206939fbef78d5ff2e9a42f43cec04a5f814c83cc59e129c72f4a7b05f110b",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "clamp_score",
+          "signature": "def clamp_score(score: float) -> float",
+          "lines": [
+            54,
+            65
+          ],
+          "doc_head": "Clamp a score to ``[0.0, 1.0]`` (non-finite values become ``0.0``)."
+        },
+        {
+          "kind": "function",
+          "name": "wratio_score",
+          "signature": "def wratio_score(query: str, candidate: str) -> float",
+          "lines": [
+            68,
+            74
+          ],
+          "doc_head": "Return normalized RapidFuzz ``WRatio / 100.0`` score in ``[0.0, 1.0]``."
+        },
+        {
+          "kind": "function",
+          "name": "format_search_label",
+          "signature": "def format_search_label(source: SearchSource, display_text: str) -> str",
+          "lines": [
+            77,
+            80
+          ],
+          "doc_head": "Format ``SearchItem.label`` as ``[source_tag] display_text`` per FR-05."
+        },
+        {
+          "kind": "function",
+          "name": "normalize_search_query",
+          "signature": "def normalize_search_query(query: str, *, max_length: int=MAX_QUERY_LENGTH) -> tuple[str, list[str]]",
+          "lines": [
+            83,
+            94
+          ],
+          "doc_head": "Strip and enforce max query length (EC-22, EC-23)."
+        },
+        {
+          "kind": "class",
+          "name": "SearchItem",
+          "methods": [
+            "__post_init__",
+            "to_cache_dict",
+            "from_cache_dict"
+          ],
+          "lines": [
+            98,
+            130
+          ],
+          "doc_head": "Normalized search candidate shared across all providers (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "SearchResponse",
+          "methods": [],
+          "lines": [
+            134,
+            141
+          ],
+          "doc_head": "Unified search response envelope returned by all providers (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "SearchProvider",
+          "methods": [
+            "search"
+          ],
+          "lines": [
+            145,
+            156
+          ],
+          "doc_head": "Unified asynchronous search provider Protocol (FR-05)."
+        },
+        {
+          "kind": "function",
+          "name": "dedupe_and_sort_items",
+          "signature": "def dedupe_and_sort_items(items: Sequence[SearchItem]) -> list[SearchItem]",
+          "lines": [
+            159,
+            174
+          ],
+          "doc_head": "Deduplicate by ``(source, value.lower())`` keeping highest score, then sort descending."
+        },
+        {
+          "kind": "function",
+          "name": "build_cache_key",
+          "signature": "def build_cache_key(scope: SearchScope, source: str, query: str) -> str",
+          "lines": [
+            177,
+            179
+          ],
+          "doc_head": "Build SQLite ``search_cache`` key per FR-05: ``{scope}:{source}:{query.strip().lower()}``."
+        },
+        {
+          "kind": "function",
+          "name": "read_search_cache",
+          "signature": "def read_search_cache(db_path: Path | str | None, cache_key: str, *, now: dt.datetime | None=None) -> list[SearchItem] | None",
+          "lines": [
+            182,
+            224
+          ],
+          "doc_head": "Read non-expired ``SearchItem`` list from SQLite ``search_cache``."
+        },
+        {
+          "kind": "function",
+          "name": "write_search_cache",
+          "signature": "def write_search_cache(db_path: Path | str | None, cache_key: str, source: str, items: Sequence[SearchItem], *, ttl_seconds: int=DEFAULT_CACHE_TTL_SECONDS, now: dt.datetime | None=None) -> None",
+          "lines": [
+            227,
+            265
+          ],
+          "doc_head": "Persist search results into SQLite ``search_cache`` with TTL (default 900s)."
+        }
+      ]
+    },
+    "src/darui/providers/composite.py": {
+      "sha256": "sha256:28a6c720a02a00df92539695c9b8b71b03ba3b9e3cc369772816986b1f44323d",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "CompositeSearchProvider",
+          "methods": [
+            "__init__",
+            "_search_local_history",
+            "search"
+          ],
+          "lines": [
+            23,
+            115
+          ],
+          "doc_head": "Unified ``SearchProvider`` dispatching IG funnel or concurrent local+external search."
+        }
+      ]
+    },
+    "src/darui/providers/external_wiki.py": {
+      "sha256": "sha256:6d0294f495d83d5ddb3942a81da750278592850f5970e6d5320dcbc55e90adb8",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_parse_bangumi_subjects",
+          "signature": "def _parse_bangumi_subjects(query: str, payload: Any) -> list[SearchItem]",
+          "lines": [
+            37,
+            67
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_bangumi_characters",
+          "signature": "def _parse_bangumi_characters(query: str, payload: Any) -> list[SearchItem]",
+          "lines": [
+            70,
+            94
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_opensearch",
+          "signature": "def _parse_opensearch(query: str, source: SearchSource, payload: Any) -> list[SearchItem]",
+          "lines": [
+            97,
+            130
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "ExternalWikiProvider",
+          "methods": [
+            "__init__",
+            "search",
+            "_search_all",
+            "_query_bangumi",
+            "_query_opensearch"
+          ],
+          "lines": [
+            133,
+            326
+          ],
+          "doc_head": "Concurrent fail-soft provider for Bangumi, Wikipedia, and Moegirl (no retry, 5s timeout)."
+        }
+      ]
+    },
+    "src/darui/providers/ig_funnel.py": {
+      "sha256": "sha256:451f2bc429840f8fa30e3b9be86afaec4420aa64a8e97945b5c23bf6b05c3ed8",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "load_ig_selectors",
+          "signature": "def load_ig_selectors(path: Path | str=DEFAULT_SELECTORS_PATH) -> dict[str, list[str]]",
+          "lines": [
+            66,
+            84
+          ],
+          "doc_head": "Load externalized Instagram DOM selectors from ``config/ig_selectors.yaml`` (§4.6)."
+        },
+        {
+          "kind": "function",
+          "name": "parse_topsearch_payload",
+          "signature": "def parse_topsearch_payload(query: str, payload: Any) -> list[SearchItem]",
+          "lines": [
+            87,
+            122
+          ],
+          "doc_head": "Parse IG ``topsearch`` XHR JSON into normalized ``SearchItem`` list (FR-05)."
+        },
+        {
+          "kind": "function",
+          "name": "parse_dom_search_entries",
+          "signature": "def parse_dom_search_entries(query: str, entries: list[dict[str, str]]) -> list[SearchItem]",
+          "lines": [
+            125,
+            156
+          ],
+          "doc_head": "Parse extracted DOM search drawer entries into ``cdp_dom`` ``SearchItem`` list."
+        },
+        {
+          "kind": "function",
+          "name": "load_business_discovery_credentials",
+          "signature": "def load_business_discovery_credentials(token_path: Path | str | None) -> tuple[str, str] | None",
+          "lines": [
+            159,
+            178
+          ],
+          "doc_head": "Read optional ``(fb_graph_token, fb_ig_user_id)`` from ``.runtime/ig_api_token.json``."
+        },
+        {
+          "kind": "function",
+          "name": "_is_auth_required_url",
+          "signature": "def _is_auth_required_url(url: str) -> bool",
+          "lines": [
+            181,
+            183
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "detect_auth_required_page",
+          "signature": "def detect_auth_required_page(page: Any) -> bool",
+          "lines": [
+            186,
+            200
+          ],
+          "doc_head": "Detect login, 2FA, or CAPTCHA challenge without attempting any bypass (FR-05, AC-21)."
+        },
+        {
+          "kind": "function",
+          "name": "capture_auth_screenshot",
+          "signature": "def capture_auth_screenshot(page: Any, runtime_dir: Path, *, now: dt.datetime | None=None) -> Path",
+          "lines": [
+            203,
+            223
+          ],
+          "doc_head": "Save auth challenge screenshot to ``.runtime/screenshots/auth_<YYYYMMDDTHHMMSSZ>.png``."
+        },
+        {
+          "kind": "class",
+          "name": "IgCdpSearchBackend",
+          "methods": [
+            "search"
+          ],
+          "lines": [
+            226,
+            231
+          ],
+          "doc_head": "Injectable L3 Chrome CDP search backend Protocol."
+        },
+        {
+          "kind": "class",
+          "name": "PlaywrightIgCdpBackend",
+          "methods": [
+            "__init__",
+            "search",
+            "_search_with_page",
+            "_extract_dom_entries"
+          ],
+          "lines": [
+            234,
+            380
+          ],
+          "doc_head": "Real Chrome CDP ``:9222`` search backend with XHR primary and DOM fallback (FR-05)."
+        },
+        {
+          "kind": "class",
+          "name": "IgFunnelProvider",
+          "methods": [
+            "__init__",
+            "search",
+            "_search_l2_business_discovery"
+          ],
+          "lines": [
+            383,
+            609
+          ],
+          "doc_head": "3-layer Instagram handle search funnel: L1 memory -> L2 official API -> L3 CDP."
+        }
+      ]
+    },
+    "src/darui/scheduler/__init__.py": {
+      "sha256": "sha256:8742e744cecda24c221ac109419e84d55b6bb3d59fef67cc81ade6aa1bec68cc",
+      "symbols": []
+    },
+    "src/darui/scheduler/launchd.py": {
+      "sha256": "sha256:47c64c569e90760060e00db5369eddc2b32ca0a852d73c778a296d8634284818",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_resolve_log_dir",
+          "signature": "def _resolve_log_dir(project_root: Path, log_dir: Path | None) -> Path",
+          "lines": [
+            25,
+            28
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_resolve_python",
+          "signature": "def _resolve_python(python_executable: str | None) -> str",
+          "lines": [
+            31,
+            32
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "build_worker_plist",
+          "signature": "def build_worker_plist(*, project_root: Path | None=None, log_dir: Path | None=None, python_executable: str | None=None, interval_seconds: int=WORKER_INTERVAL_SECONDS, run_at_load: bool=False) -> dict[str, Any]",
+          "lines": [
+            35,
+            56
+          ],
+          "doc_head": "Build plist dictionary for ``com.daruiupdater.worker`` (300s interval)."
+        },
+        {
+          "kind": "function",
+          "name": "build_token_refresh_plist",
+          "signature": "def build_token_refresh_plist(*, project_root: Path | None=None, log_dir: Path | None=None, python_executable: str | None=None, interval_seconds: int=TOKEN_REFRESH_INTERVAL_SECONDS, run_at_load: bool=False) -> dict[str, Any]",
+          "lines": [
+            59,
+            86
+          ],
+          "doc_head": "Build plist dictionary for ``com.daruiupdater.token-refresh`` (30-day interval)."
+        },
+        {
+          "kind": "function",
+          "name": "render_plist_xml",
+          "signature": "def render_plist_xml(plist_data: dict[str, Any]) -> bytes",
+          "lines": [
+            89,
+            91
+          ],
+          "doc_head": "Serialize a plist dictionary to safe XML bytes via ``plistlib``."
+        },
+        {
+          "kind": "function",
+          "name": "_write_file_atomic",
+          "signature": "def _write_file_atomic(target: Path, content: bytes, mode: int=PLIST_FILE_MODE) -> None",
+          "lines": [
+            94,
+            113
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "install_launchd_plists",
+          "signature": "def install_launchd_plists(*, launch_agents_dir: Path | None=None, project_root: Path | None=None, log_dir: Path | None=None, python_executable: str | None=None) -> list[Path]",
+          "lines": [
+            116,
+            149
+          ],
+          "doc_head": "Explicitly write worker and token-refresh launchd plists and create log directory."
+        }
+      ]
+    },
+    "src/darui/scheduler/service.py": {
+      "sha256": "sha256:2b27c83f7e2b7ba4fb41a968e80bc62edda56463bfa72f2776384e634e07aa70",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "ClaimedJob",
+          "methods": [],
+          "lines": [
+            73,
+            86
+          ],
+          "doc_head": "Snapshot of a job atomically claimed by ``worker run-due`` (FR-08)."
+        },
+        {
+          "kind": "class",
+          "name": "WorkerRunReport",
+          "methods": [],
+          "lines": [
+            90,
+            96
+          ],
+          "doc_head": "Summary returned by ``run_due_jobs()``."
+        },
+        {
+          "kind": "function",
+          "name": "classify_error_retryability",
+          "signature": "def classify_error_retryability(error_code: str | None) -> ErrorCategory",
+          "lines": [
+            99,
+            108
+          ],
+          "doc_head": "Classify an error code per FR-08 retryability table."
+        },
+        {
+          "kind": "function",
+          "name": "compute_worker_exit_code",
+          "signature": "def compute_worker_exit_code(results: Sequence[PublishResult]) -> int",
+          "lines": [
+            111,
+            119
+          ],
+          "doc_head": "Compute CLI exit code with priority ``2 > 1 > 0`` (FR-08, EC-43)."
+        },
+        {
+          "kind": "function",
+          "name": "_is_busy_error",
+          "signature": "def _is_busy_error(exc: sqlite3.OperationalError) -> bool",
+          "lines": [
+            122,
+            124
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_recycle_ig_native_in_tx",
+          "signature": "def _recycle_ig_native_in_tx(conn: sqlite3.Connection, *, now_utc_str: str) -> int",
+          "lines": [
+            127,
+            150
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "recycle_crashed_ig_native_jobs",
+          "signature": "def recycle_crashed_ig_native_jobs(db_path: Path | str=DEFAULT_DB_PATH, *, now: dt.datetime | None=None) -> int",
+          "lines": [
+            153,
+            172
+          ],
+          "doc_head": "Mark crashed ``ig_native`` RUNNING jobs with expired leases as ``FAILED`` (FR-08)."
+        },
+        {
+          "kind": "function",
+          "name": "claim_due_jobs",
+          "signature": "def claim_due_jobs(db_path: Path | str=DEFAULT_DB_PATH, *, limit: int=50, lease_seconds: int=LEASE_DURATION_SECONDS, now: dt.datetime | None=None) -> tuple[list[ClaimedJob], int]",
+          "lines": [
+            175,
+            264
+          ],
+          "doc_head": "Atomically recycle crashed ``ig_native`` jobs and claim due ``local_queue`` jobs (FR-08, EC-48)."
+        },
+        {
+          "kind": "function",
+          "name": "_find_missing_media",
+          "signature": "def _find_missing_media(payload_json: str) -> str | None",
+          "lines": [
+            267,
+            278
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_apply_job_failure",
+          "signature": "def _apply_job_failure(*, db_path: Path | str, job: ClaimedJob, error_code: str, error_message: str, now_utc: dt.datetime) -> PublishResult",
+          "lines": [
+            281,
+            373
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "run_due_jobs",
+          "signature": "def run_due_jobs(*, db_path: Path | str=DEFAULT_DB_PATH, storage: TempMediaStorage | None=None, graph_client: IgGraphClient | None=None, cdp_adapter: InstagramCdpAdapter | None=None, allow_cdp_fallback: bool=False, runtime_root: Path=DEFAULT_RUNTIME_ROOT, inbox_root: Path | None=None, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, executor: JobExecutor | None=None, limit: int=50, lease_seconds: int=LEASE_DURATION_SECONDS, now: dt.datetime | None=None) -> WorkerRunReport",
+          "lines": [
+            376,
+            465
+          ],
+          "doc_head": "Claim and execute all due ``local_queue`` jobs (FR-08, AC-31, AC-33, EC-43, EC-47, EC-48)."
+        },
+        {
+          "kind": "function",
+          "name": "cancel_job",
+          "signature": "def cancel_job(job_id: str, *, db_path: Path | str=DEFAULT_DB_PATH, now: dt.datetime | None=None) -> str",
+          "lines": [
+            468,
+            515
+          ],
+          "doc_head": "Cancel a ``PENDING_APPROVAL`` or ``SCHEDULED`` job (FR-08)."
+        },
+        {
+          "kind": "function",
+          "name": "retry_job",
+          "signature": "def retry_job(job_id: str, *, db_path: Path | str=DEFAULT_DB_PATH, scheduled_at: str | dt.datetime | None=None, ttl_seconds: int=TOKEN_TTL_SECONDS, templates_dir: Path | str | None=None, now: dt.datetime | None=None) -> StageResult",
+          "lines": [
+            518,
+            649
+          ],
+          "doc_head": "Reset a terminal/paused/cancelled job to ``PENDING_APPROVAL`` with a fresh token (FR-08)."
+        }
+      ]
+    },
+    "src/darui/storage/__init__.py": {
+      "sha256": "sha256:e6faff303a81aabb233525d84573d3d4613df9942e92e5d6e5f1d95ca06ed095",
+      "symbols": []
+    },
+    "src/darui/storage/approvals.py": {
+      "sha256": "sha256:38ba7491d241aaa65379fab64fb8b4cd6d214ac0096b4b67b49ec7e38f0d533b",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "IssuedApprovalToken",
+          "methods": [],
+          "lines": [
+            22,
+            30
+          ],
+          "doc_head": "Result of issuing a new approval token (raw token is returned once, never stored)."
+        },
+        {
+          "kind": "class",
+          "name": "ConsumedApproval",
+          "methods": [],
+          "lines": [
+            34,
+            40
+          ],
+          "doc_head": "Audit record returned after atomic single-use token consumption."
+        },
+        {
+          "kind": "function",
+          "name": "compute_payload_sha256",
+          "signature": "def compute_payload_sha256(payload: PostPayload, options: ExecutionOptions) -> str",
+          "lines": [
+            43,
+            55
+          ],
+          "doc_head": "Compute canonical SHA-256 hash binding ``PostPayload`` and ``ExecutionOptions`` (§1.5)."
+        },
+        {
+          "kind": "function",
+          "name": "hash_confirm_token",
+          "signature": "def hash_confirm_token(confirm_token: str) -> str",
+          "lines": [
+            58,
+            60
+          ],
+          "doc_head": "Compute lowercase hex SHA-256 digest for a raw ``confirm_token``."
+        },
+        {
+          "kind": "function",
+          "name": "generate_confirm_token",
+          "signature": "def generate_confirm_token() -> tuple[str, str]",
+          "lines": [
+            63,
+            66
+          ],
+          "doc_head": "Generate a CSPRNG 32-byte base64url token and return ``(raw_token, token_sha256)``."
+        },
+        {
+          "kind": "function",
+          "name": "issue_approval_token_in_tx",
+          "signature": "def issue_approval_token_in_tx(conn: sqlite3.Connection, *, job_id: str, payload_sha256: str, ttl_seconds: int=TOKEN_TTL_SECONDS, now: dt.datetime | None=None) -> IssuedApprovalToken",
+          "lines": [
+            69,
+            105
+          ],
+          "doc_head": "Insert a SHA-256 hashed approval token inside an active transaction."
+        },
+        {
+          "kind": "function",
+          "name": "issue_approval_token",
+          "signature": "def issue_approval_token(db_path: Path | str=DEFAULT_DB_PATH, *, job_id: str, payload_sha256: str, ttl_seconds: int=TOKEN_TTL_SECONDS, now: dt.datetime | None=None) -> IssuedApprovalToken",
+          "lines": [
+            108,
+            128
+          ],
+          "doc_head": "Issue and persist a SHA-256 hashed single-use approval token (900s default TTL)."
+        },
+        {
+          "kind": "function",
+          "name": "consume_approval_token_in_tx",
+          "signature": "def consume_approval_token_in_tx(conn: sqlite3.Connection, *, job_id: str, confirm_token: str | None, now: dt.datetime | None=None) -> ConsumedApproval",
+          "lines": [
+            131,
+            229
+          ],
+          "doc_head": "Atomically verify and consume a single-use approval token inside ``BEGIN IMMEDIATE``."
+        },
+        {
+          "kind": "function",
+          "name": "consume_approval_token",
+          "signature": "def consume_approval_token(db_path: Path | str=DEFAULT_DB_PATH, *, job_id: str, confirm_token: str | None, now: dt.datetime | None=None) -> ConsumedApproval",
+          "lines": [
+            232,
+            250
+          ],
+          "doc_head": "Atomically verify and mark ``confirm_token`` used in SQLite ``BEGIN IMMEDIATE``."
+        }
+      ]
+    },
+    "src/darui/storage/db.py": {
+      "sha256": "sha256:e2014e4bd8cc05f4c295ed3a04e8701278c27ebd9b8001066843afce585ad7cc",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "format_utc",
+          "signature": "def format_utc(value: dt.datetime | None=None) -> str",
+          "lines": [
+            110,
+            117
+          ],
+          "doc_head": "Format a datetime as canonical UTC ISO-8601 ``YYYY-MM-DDTHH:MM:SSZ`` (§1.5)."
+        },
+        {
+          "kind": "function",
+          "name": "parse_utc",
+          "signature": "def parse_utc(value: str) -> dt.datetime",
+          "lines": [
+            120,
+            125
+          ],
+          "doc_head": "Parse a UTC ISO-8601 timestamp string into a timezone-aware UTC ``datetime``."
+        },
+        {
+          "kind": "function",
+          "name": "_sidecar_paths",
+          "signature": "def _sidecar_paths(db_path: Path) -> tuple[Path, Path]",
+          "lines": [
+            128,
+            129
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "enforce_db_permissions",
+          "signature": "def enforce_db_permissions(db_path: Path) -> None",
+          "lines": [
+            132,
+            155
+          ],
+          "doc_head": "Ensure SQLite DB file (and WAL/SHM sidecars if present) have mode ``0o600`` (EC-49, NFR-04)."
+        },
+        {
+          "kind": "function",
+          "name": "_backup_corrupt_db",
+          "signature": "def _backup_corrupt_db(db_path: Path, *, now: dt.datetime | None=None) -> Path",
+          "lines": [
+            158,
+            189
+          ],
+          "doc_head": "Rename a corrupted SQLite DB (and sidecars) to ``<name>.corrupt.<timestamp>`` (EC-45)."
+        },
+        {
+          "kind": "function",
+          "name": "_is_permission_sqlite_error",
+          "signature": "def _is_permission_sqlite_error(exc: sqlite3.Error) -> bool",
+          "lines": [
+            192,
+            194
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_is_locked_sqlite_error",
+          "signature": "def _is_locked_sqlite_error(exc: sqlite3.Error) -> bool",
+          "lines": [
+            197,
+            199
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_handle_sqlite_open_error",
+          "signature": "def _handle_sqlite_open_error(db_path: Path, exc: Exception, *, now: dt.datetime | None=None) -> None",
+          "lines": [
+            202,
+            230
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_configure_connection",
+          "signature": "def _configure_connection(conn: sqlite3.Connection) -> None",
+          "lines": [
+            233,
+            237
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_verify_integrity",
+          "signature": "def _verify_integrity(conn: sqlite3.Connection, db_path: Path, *, now: dt.datetime | None) -> None",
+          "lines": [
+            240,
+            250
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "connect_db",
+          "signature": "def connect_db(db_path: Path | str=DEFAULT_DB_PATH, *, check_integrity: bool=False, now: dt.datetime | None=None) -> sqlite3.Connection",
+          "lines": [
+            253,
+            297
+          ],
+          "doc_head": "Open a WAL-mode SQLite connection with ``foreign_keys=ON`` and ``0o600`` permissions."
+        },
+        {
+          "kind": "function",
+          "name": "init_db",
+          "signature": "def init_db(db_path: Path | str=DEFAULT_DB_PATH, *, now: dt.datetime | None=None) -> Path",
+          "lines": [
+            300,
+            321
+          ],
+          "doc_head": "Initialize `.runtime/darui.db` with all 5 tables, index, WAL mode, and ``0o600`` mode."
+        },
+        {
+          "kind": "function",
+          "name": "transaction",
+          "signature": "def transaction(conn: sqlite3.Connection, *, immediate: bool=True) -> Iterator[sqlite3.Connection]",
+          "lines": [
+            325,
+            341
+          ],
+          "doc_head": "Run an explicit SQLite transaction (defaults to ``BEGIN IMMEDIATE``)."
+        }
+      ]
+    },
+    "src/darui/storage/history.py": {
+      "sha256": "sha256:9700cde7fd8d986665fb954e351d9781ca7969b2141d32443cad455e538a6a42",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "PublishHistoryEntry",
+          "methods": [],
+          "lines": [
+            23,
+            35
+          ],
+          "doc_head": "Single row in the SQLite ``publish_history`` table (§4.5)."
+        },
+        {
+          "kind": "function",
+          "name": "compute_file_sha256",
+          "signature": "def compute_file_sha256(path: str | Path, chunk_size: int=DEFAULT_CHUNK_SIZE) -> str",
+          "lines": [
+            38,
+            50
+          ],
+          "doc_head": "Compute read-only lowercase hex SHA-256 digest of a file using chunked streaming."
+        },
+        {
+          "kind": "function",
+          "name": "compute_batch_fingerprint",
+          "signature": "def compute_batch_fingerprint(media_paths: Iterable[str | Path], chunk_size: int=DEFAULT_CHUNK_SIZE) -> tuple[str, list[str]]",
+          "lines": [
+            53,
+            68
+          ],
+          "doc_head": "Compute an order-independent SHA-256 set fingerprint keeping duplicates (§1.5)."
+        },
+        {
+          "kind": "function",
+          "name": "compute_fingerprint_sha256",
+          "signature": "def compute_fingerprint_sha256(media_paths: Iterable[str | Path], chunk_size: int=DEFAULT_CHUNK_SIZE) -> str",
+          "lines": [
+            71,
+            77
+          ],
+          "doc_head": "Return only the order-independent ``fingerprint_sha256`` string."
+        },
+        {
+          "kind": "function",
+          "name": "_row_to_entry",
+          "signature": "def _row_to_entry(row: sqlite3.Row) -> PublishHistoryEntry",
+          "lines": [
+            80,
+            92
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "has_published",
+          "signature": "def has_published(db_path: Path | str=DEFAULT_DB_PATH, fingerprint_sha256: str='') -> bool",
+          "lines": [
+            95,
+            111
+          ],
+          "doc_head": "Return ``True`` if ``fingerprint_sha256`` already exists in ``publish_history``."
+        },
+        {
+          "kind": "function",
+          "name": "_next_repost_seq_on_conn",
+          "signature": "def _next_repost_seq_on_conn(conn: sqlite3.Connection, fingerprint_sha256: str) -> int",
+          "lines": [
+            114,
+            119
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "next_repost_seq",
+          "signature": "def next_repost_seq(db_path: Path | str=DEFAULT_DB_PATH, fingerprint_sha256: str='') -> int",
+          "lines": [
+            122,
+            134
+          ],
+          "doc_head": "Return the next ``repost_seq`` (``MAX(repost_seq) + 1``, or ``1`` if never posted)."
+        },
+        {
+          "kind": "function",
+          "name": "record_publish",
+          "signature": "def record_publish(db_path: Path | str=DEFAULT_DB_PATH, *, fingerprint_sha256: str, job_id: str, batch_id: str, coser_handle: str, event_code: str, ig_media_id: str | None=None, ig_permalink: str | None=None, published_at: dt.datetime | str | None=None) -> PublishHistoryEntry",
+          "lines": [
+            137,
+            205
+          ],
+          "doc_head": "Append a publish record with atomically incremented ``repost_seq`` (no UNIQUE constraint)."
+        },
+        {
+          "kind": "function",
+          "name": "list_publish_history",
+          "signature": "def list_publish_history(db_path: Path | str=DEFAULT_DB_PATH, *, fingerprint_sha256: str | None=None) -> list[PublishHistoryEntry]",
+          "lines": [
+            208,
+            231
+          ],
+          "doc_head": "Return publish history rows ordered newest-first, optionally filtered by fingerprint."
+        }
+      ]
+    },
+    "src/darui/storage/known_handles.py": {
+      "sha256": "sha256:2e3e828eb2c09729c402eaac430be2bacbf91147b69cdd2234a262cee07ecfce",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "HandleRecord",
+          "methods": [],
+          "lines": [
+            33,
+            39
+          ],
+          "doc_head": "Single known Instagram handle entry from ``known_handles.local.yaml`` (§4.6)."
+        },
+        {
+          "kind": "class",
+          "name": "KnownHandlesData",
+          "methods": [],
+          "lines": [
+            43,
+            48
+          ],
+          "doc_head": "In-memory representation of ``config/known_handles.local.yaml`` (§4.6)."
+        },
+        {
+          "kind": "function",
+          "name": "_dedupe_strings",
+          "signature": "def _dedupe_strings(values: Sequence[Any]) -> list[str]",
+          "lines": [
+            51,
+            64
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_permission_error",
+          "signature": "def _permission_error(path: Path, action: str, exc: BaseException | None=None) -> DaruiError",
+          "lines": [
+            67,
+            73
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_store_yaml",
+          "signature": "def _parse_store_yaml(raw: Any) -> KnownHandlesData",
+          "lines": [
+            76,
+            120
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_dump_store_yaml",
+          "signature": "def _dump_store_yaml(data: KnownHandlesData) -> str",
+          "lines": [
+            123,
+            139
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "KnownHandlesStore",
+          "methods": [
+            "__init__",
+            "_lock_path",
+            "_file_lock",
+            "_load_unlocked",
+            "_save_unlocked",
+            "load",
+            "save",
+            "upsert_handle",
+            "record_work_character",
+            "search_handles",
+            "search_works",
+            "search_characters",
+            "_search_text_list",
+            "search"
+          ],
+          "lines": [
+            142,
+            404
+          ],
+          "doc_head": "Atomic, ``0o600``-protected local memory store for IG handles and work/character history."
+        }
+      ]
+    },
+    "src/darui/storage/temp_storage.py": {
+      "sha256": "sha256:368fdd442143bed0ec4327ad1ad6fd72051280d6dc2bee4f8eda365165ed8c4c",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "TempUploadResult",
+          "methods": [],
+          "lines": [
+            27,
+            33
+          ],
+          "doc_head": "Result returned by ``TempMediaStorage.upload()`` (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "StorageHealth",
+          "methods": [],
+          "lines": [
+            37,
+            43
+          ],
+          "doc_head": "Health and publishability status of a ``TempMediaStorage`` backend (§4.7)."
+        },
+        {
+          "kind": "class",
+          "name": "TempMediaStorage",
+          "methods": [
+            "upload",
+            "delete",
+            "health_check"
+          ],
+          "lines": [
+            47,
+            52
+          ],
+          "doc_head": "Protocol abstracting temporary public media hosting for Graph API (§4.4)."
+        },
+        {
+          "kind": "function",
+          "name": "build_object_key",
+          "signature": "def build_object_key(job_id: str, index: int, sha256_hex: str) -> str",
+          "lines": [
+            55,
+            81
+          ],
+          "doc_head": "Format canonical object key ``<job_id>/<index:02d>_<sha256[:12]>.jpg`` (FR-06)."
+        },
+        {
+          "kind": "class",
+          "name": "LocalMockStorage",
+          "methods": [
+            "__init__",
+            "storage_root",
+            "_resolve_object_path",
+            "upload",
+            "delete",
+            "health_check"
+          ],
+          "lines": [
+            84,
+            192
+          ],
+          "doc_head": "Local filesystem mock storage under ``<runtime_root>/mock_storage/`` (dry-run only)."
+        },
+        {
+          "kind": "function",
+          "name": "upload_with_retry",
+          "signature": "def upload_with_retry(storage: TempMediaStorage, local_path: Path, object_key: str, *, timeout_sec: float=DEFAULT_UPLOAD_TIMEOUT_SEC, retry_delays: Sequence[float]=DEFAULT_UPLOAD_RETRY_DELAYS) -> TempUploadResult",
+          "lines": [
+            195,
+            226
+          ],
+          "doc_head": "Upload with timeout retry (default 15s, backoff 2s/4s) and cleanup on failure (EC-32)."
+        }
+      ]
+    },
+    "src/darui/tui/__init__.py": {
+      "sha256": "sha256:072caaf9df47ca7536f7869b3ac4d7e652ed04caa4123f329028f6c2133538a9",
+      "symbols": []
+    },
+    "src/darui/tui/app.py": {
+      "sha256": "sha256:61be1494a99ebbb8c5ac244fc61c3d3b023061c1d2c5e89c7d0d91f5e9a4b459",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "IgSearchSelection",
+          "methods": [],
+          "lines": [
+            103,
+            109
+          ],
+          "doc_head": "Result dismissed by ``IgSearchModal`` on Enter confirmation (AC-36)."
+        },
+        {
+          "kind": "class",
+          "name": "HealthProbeSnapshot",
+          "methods": [],
+          "lines": [
+            113,
+            123
+          ],
+          "doc_head": "Read-only diagnostic snapshot rendered by the Health & Auth view (FR-10)."
+        },
+        {
+          "kind": "function",
+          "name": "draft_path_for_batch",
+          "signature": "def draft_path_for_batch(drafts_dir: Path, batch_id: str) -> Path",
+          "lines": [
+            126,
+            129
+          ],
+          "doc_head": "Return ``<drafts_dir>/<sha256_prefix12(batch_id)>.json`` (AC-36)."
+        },
+        {
+          "kind": "function",
+          "name": "_lock_draft_file",
+          "signature": "def _lock_draft_file(lock_path: Path) -> int",
+          "lines": [
+            132,
+            140
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "save_draft_atomic",
+          "signature": "def save_draft_atomic(drafts_dir: Path, batch_id: str, data: dict[str, Any]) -> Path",
+          "lines": [
+            143,
+            186
+          ],
+          "doc_head": "Atomically write a batch draft JSON with ``flock`` + ``os.replace`` + ``0o600`` (AC-36, NFR-04)."
+        },
+        {
+          "kind": "function",
+          "name": "load_draft",
+          "signature": "def load_draft(drafts_dir: Path, batch_id: str) -> dict[str, Any] | None",
+          "lines": [
+            189,
+            199
+          ],
+          "doc_head": "Load saved draft JSON using the hashed ``batch_id`` filename if present."
+        },
+        {
+          "kind": "function",
+          "name": "_load_selector_health_keys",
+          "signature": "def _load_selector_health_keys(selectors_path: Path) -> tuple[list[str], dict[str, list[str]]]",
+          "lines": [
+            202,
+            221
+          ],
+          "doc_head": "Read ``health_probe_keys`` and ``selectors`` map from ``config/ig_selectors.yaml`` (§4.6)."
+        },
+        {
+          "kind": "function",
+          "name": "_list_schedule_jobs",
+          "signature": "def _list_schedule_jobs(db_path: Path) -> list[dict[str, Any]]",
+          "lines": [
+            224,
+            240
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_csv_tokens",
+          "signature": "def _parse_csv_tokens(raw: str) -> list[str]",
+          "lines": [
+            243,
+            247
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_format_batch_label",
+          "signature": "def _format_batch_label(batch: InboxBatch, *, has_error: bool=False) -> str",
+          "lines": [
+            250,
+            260
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_format_search_option",
+          "signature": "def _format_search_option(item: SearchItem) -> str",
+          "lines": [
+            263,
+            264
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_batch_media_missing",
+          "signature": "def _batch_media_missing(batch: InboxBatch) -> list[Path]",
+          "lines": [
+            267,
+            268
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "HelpModal",
+          "methods": [
+            "compose",
+            "_close_help"
+          ],
+          "lines": [
+            271,
+            304
+          ],
+          "doc_head": "Keyboard shortcuts help overlay (``[?]``)."
+        },
+        {
+          "kind": "class",
+          "name": "StageResultModal",
+          "methods": [
+            "__init__",
+            "compose",
+            "_close"
+          ],
+          "lines": [
+            307,
+            333
+          ],
+          "doc_head": "Modal displaying one-time approval token and caption preview after ``stage_job`` (FR-07/10)."
+        },
+        {
+          "kind": "class",
+          "name": "IgSearchModal",
+          "methods": [
+            "__init__",
+            "compose",
+            "on_mount",
+            "action_cancel",
+            "_execute_search",
+            "_on_search_button",
+            "_on_confirm_button",
+            "_on_cancel_button",
+            "_on_input_submitted",
+            "_on_option_selected",
+            "action_confirm_selection"
+          ],
+          "lines": [
+            336,
+            480
+          ],
+          "doc_head": "Interactive IG Handle search modal (``[S]``, FR-10, AC-36)."
+        },
+        {
+          "kind": "class",
+          "name": "DaruiApp",
+          "methods": [
+            "__init__",
+            "compose",
+            "_field_row",
+            "on_mount",
+            "on_resize",
+            "_apply_resize_guard",
+            "_set_banner",
+            "refresh_batches",
+            "current_batch",
+            "_effective_fields_for_batch",
+            "_load_batch_into_form",
+            "_set_input_value",
+            "_get_input_value",
+            "_collect_form_data",
+            "_validate_current_state",
+            "_revalidate_current",
+            "_persist_current_draft",
+            "_hide_suggestions",
+            "_run_debounced_suggestion",
+            "_on_batch_highlighted",
+            "_on_suggestion_selected",
+            "_on_any_input_changed",
+            "action_show_inbox",
+            "action_show_queue",
+            "action_show_health",
+            "action_show_help",
+            "action_focus_edit",
+            "action_revalidate",
+            "action_open_ig_search",
+            "_handle_ig_search_result",
+            "action_stage_current",
+            "refresh_queue_view",
+            "_selected_job_id",
+            "action_cancel_selected_job",
+            "action_retry_selected_job",
+            "_btn_cancel_job",
+            "_btn_retry_job",
+            "_btn_refresh_queue",
+            "_btn_queue_back",
+            "_btn_health_back",
+            "_btn_refresh_health",
+            "collect_health_snapshot",
+            "_refresh_health_view"
+          ],
+          "lines": [
+            483,
+            1364
+          ],
+          "doc_head": "4-view keyboard-driven Textual TUI for DaruiUpdater (FR-10)."
+        },
+        {
+          "kind": "function",
+          "name": "run_tui",
+          "signature": "def run_tui(**kwargs: Any) -> None",
+          "lines": [
+            1367,
+            1369
+          ],
+          "doc_head": "Launch the interactive DaruiUpdater Textual application."
+        }
+      ]
+    },
     "tools/defect_logger.py": {
       "sha256": "sha256:ca34e1b788b0bfd4fb95c86f6ec9c547c7dd01dedb083e9609937856bf107933",
       "symbols": [
@@ -344,7 +3487,7 @@
       ]
     },
     "tools/run_stage3b.py": {
-      "sha256": "sha256:42c3a3e41a58c3572b1ed525b86f8c47e26fa3ce74803361ae1d941681d6b339",
+      "sha256": "sha256:5116ae13636cf052ab0caf86da0eaf1bf3731cdd636de7b73c34464df369c7bc",
       "symbols": [
         {
           "kind": "class",
@@ -377,7 +3520,7 @@
           ],
           "lines": [
             89,
-            627
+            645
           ],
           "doc_head": "階段 3B 確定性多輪測試與獨立審查執行器。"
         },
@@ -386,8 +3529,8 @@
           "name": "build_arg_parser",
           "signature": "def build_arg_parser() -> argparse.ArgumentParser",
           "lines": [
-            630,
-            637
+            648,
+            655
           ],
           "doc_head": ""
         },
@@ -396,8 +3539,8 @@
           "name": "main",
           "signature": "def main(argv: list[str] | None=None) -> int",
           "lines": [
-            640,
-            656
+            658,
+            674
           ],
           "doc_head": ""
         }
