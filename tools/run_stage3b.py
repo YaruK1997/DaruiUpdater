@@ -168,7 +168,15 @@ class Stage3BRunner:
             log_file.write_text("Tests directory not found.\n", encoding="utf-8")
             return 0, "No tests directory found.", log_file, {}
 
-        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"]
+        cmd = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-v",
+            "--cov=src/darui",
+            "--cov-report=json:.scratch/coverage.json",
+            "tests",
+        ]
         try:
             proc = subprocess.run(
                 cmd,
@@ -188,8 +196,18 @@ class Stage3BRunner:
 
     @staticmethod
     def _parse_unittest_outcomes(output: str) -> dict[str, str]:
-        """從 `unittest -v` 輸出解析每個測試案例之結果 (`ok` / `FAIL` / `ERROR`)。"""
+        """從 `pytest -v` 或 `unittest -v` 輸出解析每個測試案例結果 (`ok` / `FAIL` / `ERROR`)。"""
         outcomes: dict[str, str] = {}
+        pytest_pattern = re.compile(
+            r"^(tests/[^\s:]+\.py::[^\s]+)\s+(PASSED|FAILED|ERROR|SKIPPED)\b",
+            re.MULTILINE,
+        )
+        status_map = {"PASSED": "ok", "FAILED": "FAIL", "ERROR": "ERROR", "SKIPPED": "ok"}
+        for match in pytest_pattern.finditer(output):
+            test_id, raw_status = match.group(1), match.group(2)
+            outcomes[test_id] = status_map[raw_status]
+        if outcomes:
+            return outcomes
         pattern = re.compile(r"^(test_[a-zA-Z0-9_]+)\s+\(([^)]+)\).*?\.\.\.\s+(ok|FAIL|ERROR)\s*$", re.MULTILINE)
         for match in pattern.finditer(output):
             func_name, cls_name, status = match.group(1), match.group(2), match.group(3)
