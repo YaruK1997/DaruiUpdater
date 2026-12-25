@@ -438,7 +438,7 @@ class InstagramCdpAdapter:
                 return sched_err
             submit_btn = await self._find_first_visible(
                 page, selectors.get("schedule_button", ())
-            ) or await self._find_first_visible(page, selectors.get("share_button", ()))
+            )
             if submit_btn is None:
                 return CdpPublishResult(
                     status="FAILED",
@@ -455,7 +455,7 @@ class InstagramCdpAdapter:
 
             toast = await self._find_first_visible(
                 page,
-                (*selectors.get("schedule_success_toast", ()), *selectors.get("publish_success_toast", ())),
+                selectors.get("schedule_success_toast", ()),
             )
             if toast is None:
                 return CdpPublishResult(

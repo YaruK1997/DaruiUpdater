@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from darui.core.guards import redact_secrets
 from darui.core.media_prep import prepare_media
 from darui.core.schemas import DaruiError, ExecutionOptions, PostPayload
 from darui.core.templates import DEFAULT_TEMPLATES_DIR, render_caption
@@ -562,6 +563,19 @@ async def _run_dry_run(
             staged_entries.append((upload, log_id))
             public_urls.append(upload.public_url)
         _validate_dry_run_requests(payload, public_urls, caption)
+    except Exception as exc:
+        err_code = exc.code if isinstance(exc, DaruiError) else "DRY_RUN_FAILED"
+        _update_job_status(
+            db_path,
+            job_id=job_id,
+            status="FAILED",
+            now_utc_str=format_utc(now_utc),
+            track_used="dry_run",
+            lease_until_utc=None,
+            error_code=err_code,
+            error_message=redact_secrets(str(exc)),
+        )
+        raise
     finally:
         await _cleanup_staged_uploads(storage, db_path, staged_entries, now=now_utc)
         _cleanup_prepared_dir(runtime_root, job_id)

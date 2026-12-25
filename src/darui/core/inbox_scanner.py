@@ -369,14 +369,19 @@ def _lookup_already_posted(fingerprint: str, db_path: Path | None) -> bool:
             conn.close()
 
 
+def draft_path_for_batch(drafts_dir: Path, batch_id: str) -> Path:
+    """Return canonical draft path ``<drafts_dir>/<sha256_prefix12(batch_id)>.json`` (AC-36)."""
+    digest12 = hashlib.sha256(batch_id.encode("utf-8")).hexdigest()[:12]
+    return Path(drafts_dir) / f"{digest12}.json"
+
+
 def _load_saved_draft(batch_id: str, drafts_dir: Path | None) -> dict[str, Any] | None:
     if drafts_dir is None:
         return None
     root = Path(drafts_dir)
     if not root.is_dir():
         return None
-    safe_name = batch_id.replace("/", "__")
-    candidate = root / f"{safe_name}.json"
+    candidate = draft_path_for_batch(root, batch_id)
     if not candidate.is_file():
         return None
     try:

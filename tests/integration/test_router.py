@@ -1393,3 +1393,82 @@ async def test_cdp_adapter_failure_paths(tmp_path: Path) -> None:
 
 async def _async_return(value: Any) -> Any:
     return value
+
+
+@pytest.mark.asyncio
+async def test_s2_002_ig_native_does_not_fallback_to_share_button(tmp_path: Path) -> None:
+    """S2-002: Missing schedule_button fails closed; publish_success_toast alone cannot confirm ig_native."""
+    images = _make_images(tmp_path / "inbox" / "s2_002", count=1)
+    selectors = load_selector_map(SELECTORS_PATH)
+
+    async def noop_jitter(_a: float, _b: float) -> None:
+        return None
+
+    def make_adapter(page: FakePage) -> InstagramCdpAdapter:
+        return InstagramCdpAdapter(
+            endpoint="http://127.0.0.1:9222",
+            selectors_path=SELECTORS_PATH,
+            runtime_dir=tmp_path / ".runtime",
+            page_factory=lambda: _async_return(page),
+            jitter_fn=noop_jitter,
+        )
+
+    # Case 1: schedule_button missing while share_button IS visible -> MUST fail closed
+    els_no_sched_btn = _build_happy_elements(selectors, include_schedule=True)
+    els_no_sched_btn.pop(selectors["schedule_button"][0])
+    els_no_sched_btn[selectors["share_button"][0]] = [{"visible": True}]
+    page1 = FakePage(elements=els_no_sched_btn)
+    r1 = await make_adapter(page1).schedule_native_post(
+        media_paths=images,
+        caption="x",
+        schedule_at=BASE_NOW + dt.timedelta(hours=1),
+    )
+    assert r1.status == "FAILED"
+    assert r1.error_code == "CDP_SELECTOR_NOT_FOUND"
+    assert not any(selectors["share_button"][0] in c for c in page1.clicks)
+
+    # Case 2: only publish_success_toast present (no schedule_success_toast) -> unconfirmed
+    els_only_pub_toast = _build_happy_elements(selectors, include_schedule=True)
+    els_only_pub_toast.pop(selectors["schedule_success_toast"][0])
+    els_only_pub_toast[selectors["publish_success_toast"][0]] = [{"visible": True}]
+    page2 = FakePage(elements=els_only_pub_toast)
+    r2 = await make_adapter(page2).schedule_native_post(
+        media_paths=images,
+        caption="x",
+        schedule_at=BASE_NOW + dt.timedelta(hours=1),
+    )
+    assert r2.status == "FAILED"
+    assert r2.error_code == "CDP_SUBMIT_UNCONFIRMED"
+
+
+@pytest.mark.asyncio
+async def test_s2_003_dry_run_exception_marks_job_failed(tmp_path: Path) -> None:
+    """S2-003: Exception during dry-run transitions schedule_jobs.status to FAILED."""
+    db_path = init_db(tmp_path / "darui.db", now=BASE_NOW)
+    images = _make_images(tmp_path / "inbox" / "s2_003", count=1)
+    staged = stage_job(
+        _make_payload(images),
+        ExecutionOptions(dry_run=True),
+        db_path=db_path,
+        fingerprint_sha256="d" * 64,
+        templates_dir=TEMPLATES_DIR,
+        now=BASE_NOW,
+    )
+    # Remove source image so prepare_media raises FAILED_MEDIA_MISSING inside _run_dry_run
+    images[0].unlink()
+    with pytest.raises(DaruiError) as exc_info:
+        await confirm_job(
+            staged.job_id,
+            staged.confirm_token,
+            db_path=db_path,
+            storage=LocalMockStorage(tmp_path / "mock_storage"),
+            runtime_root=tmp_path / "runtime",
+            inbox_root=tmp_path / "inbox",
+            templates_dir=TEMPLATES_DIR,
+            now=BASE_NOW,
+        )
+    assert exc_info.value.code == "FAILED_MEDIA_MISSING"
+    row = _read_job(db_path, staged.job_id)
+    assert row["status"] == "FAILED"
+    assert row["last_error_code"] == "FAILED_MEDIA_MISSING"
+

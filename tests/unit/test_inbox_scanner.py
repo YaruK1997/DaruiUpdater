@@ -402,9 +402,11 @@ def test_db_path_already_posted_drafts_dir_and_calendar_lookup(tmp_path: Path) -
     conn.commit()
     conn.close()
 
+    import hashlib
     drafts_dir = tmp_path / "drafts"
     drafts_dir.mkdir()
-    (drafts_dir / "乙醚.json").write_text(
+    draft_name = f"{hashlib.sha256('乙醚'.encode('utf-8')).hexdigest()[:12]}.json"
+    (drafts_dir / draft_name).write_text(
         json.dumps({"coser_handle": "draft_coser", "extra_hashtags": ["#draft"]}),
         encoding="utf-8",
     )
