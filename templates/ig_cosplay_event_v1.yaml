@@ -1,0 +1,10 @@
+template_id: "ig_cosplay_event_v1"
+required_fields: ["coser_handle", "year", "month_abbr", "day", "event_code", "day_num"]
+optional_fields: ["work_name", "character_name", "extra_hashtags", "mentions"]
+default_hashtags: ["#cosplay", "#コスプレ", "#{{ event_code_lower }}"]
+body_block: |
+  {{ year }} {{ month_abbr }} {{ day }} {{ event_code }} Day{{ day_num }}{% if work_name or character_name %}
+  {% if work_name %}{{ work_name }}{% endif %}{% if work_name and character_name %} / {% endif %}{% if character_name %}{{ character_name }}{% endif %}{% endif %}
+  In Frame: @{{ coser_handle }}{% if mentions %} {{ mentions_inline }}{% endif %}
+body_inline: |
+  {{ year }} {{ month_abbr }} {{ day }} {{ event_code }} Day{{ day_num }}{% if work_name or character_name %} {% if work_name %}{{ work_name }}{% endif %}{% if work_name and character_name %} / {% endif %}{% if character_name %}{{ character_name }}{% endif %}{% endif %} In Frame: @{{ coser_handle }}{% if mentions %} {{ mentions_inline }}{% endif %} {{ hashtags_inline }}
