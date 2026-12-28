@@ -103,6 +103,43 @@ def format_utc8(utc_value: str | None) -> str:
         return str(utc_value)
     return parsed.astimezone(UTC_PLUS_8).strftime("%Y-%m-%d %H:%M:%S")
 
+
+DEFAULT_SCHEDULE_OFFSET_MINUTES = 30
+
+
+def _ensure_utc_now(now_fn: Callable[[], dt.datetime] | None) -> dt.datetime:
+    current = now_fn() if now_fn is not None else dt.datetime.now(dt.timezone.utc)
+    if current.tzinfo is None:
+        return current.replace(tzinfo=dt.timezone.utc)
+    return current.astimezone(dt.timezone.utc)
+
+
+def parse_utc8_schedule_input(raw: str, *, now_utc: dt.datetime) -> str:
+    """Parse manual UTC+8 schedule input; empty string defaults to ``now_utc + 30 min``."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return format_utc(now_utc + dt.timedelta(minutes=DEFAULT_SCHEDULE_OFFSET_MINUTES))
+
+    normalized = cleaned.replace("/", "-")
+    parsed: dt.datetime | None = None
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            parsed = dt.datetime.strptime(normalized, fmt).replace(tzinfo=UTC_PLUS_8)
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        try:
+            iso_dt = dt.datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+            parsed = iso_dt.replace(tzinfo=UTC_PLUS_8) if iso_dt.tzinfo is None else iso_dt
+        except ValueError as exc:
+            raise ValueError("時間格式錯誤，請輸入 YYYY-MM-DD HH:MM（UTC+8）或留空自動 +30 分鐘") from exc
+
+    target_utc = parsed.astimezone(dt.timezone.utc)
+    if target_utc <= now_utc:
+        raise ValueError("發佈時間必須晚於目前時間（UTC+8）")
+    return format_utc(target_utc)
+
 SleepFn = Callable[[float], Awaitable[None]]
 StageCallback = Callable[[PostPayload, ExecutionOptions, str, str], StageResult]
 CdpHealthProbe = Callable[[], Awaitable[tuple[bool, str]]]
@@ -325,14 +362,17 @@ class StageResultModal(ModalScreen[None]):
         Binding("enter", "dismiss", "確認"),
     ]
 
-    def __init__(self, result: StageResult) -> None:
+    def __init__(self, result: StageResult, *, scheduled_at_utc: str | None = None) -> None:
         super().__init__()
         self._result = result
+        self._scheduled_at_utc = scheduled_at_utc
 
     def compose(self) -> ComposeResult:
         with Vertical(id="stage-dialog"):
             yield Static("已建立核可任務（PENDING_APPROVAL）", classes="section-title")
             yield Static(f"Job ID: {self._result.job_id}")
+            if self._scheduled_at_utc is not None:
+                yield Static(f"Scheduled (UTC+8): {format_utc8(self._scheduled_at_utc)}")
             yield Static(f"Payload SHA-256: {self._result.payload_sha256[:16]}...")
             yield Static(f"Expires (UTC+8): {format_utc8(self._result.expires_at_utc)}")
             yield Static(f"Confirm Token (一次性核可): {self._result.confirm_token}")
@@ -343,6 +383,73 @@ class StageResultModal(ModalScreen[None]):
 
     @on(Button.Pressed, "#btn-stage-close")
     def _close(self) -> None:
+        self.dismiss(None)
+
+
+class ScheduleConfirmModal(ModalScreen[str | None]):
+    """Mandatory manual publish time confirmation modal before staging a job to queue."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "取消"),
+        Binding("enter", "confirm", "確認", priority=False),
+    ]
+
+    def __init__(
+        self,
+        *,
+        batch_id: str,
+        schedule_mode: str,
+        now_fn: Callable[[], dt.datetime] | None = None,
+    ) -> None:
+        super().__init__()
+        self._batch_id = batch_id
+        self._schedule_mode = schedule_mode
+        self._now_fn = now_fn
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="schedule-confirm-dialog"):
+            yield Static("確認發佈時間（UTC+8）", classes="section-title")
+            yield Static(f"批次：{self._batch_id}  ｜  模式：{self._schedule_mode}", markup=False)
+            yield Static("預設空白供手動輸入；留空直接送出將自動帶入目前時間 +30 分鐘。", markup=False)
+            yield Input(
+                value="",
+                placeholder="YYYY-MM-DD HH:MM（留空 = 現在 +30 分鐘）",
+                id="schedule-time-input",
+            )
+            yield Static("", id="schedule-confirm-error", markup=False)
+            with Horizontal(id="schedule-confirm-actions"):
+                yield Button("確認加入 Queue (Enter)", id="btn-schedule-confirm", variant="primary")
+                yield Button("取消 (Esc)", id="btn-schedule-cancel", variant="default")
+
+    def on_mount(self) -> None:
+        self.query_one("#schedule-time-input", Input).focus()
+
+    def _submit(self) -> None:
+        raw = self.query_one("#schedule-time-input", Input).value
+        now_utc = _ensure_utc_now(self._now_fn)
+        try:
+            scheduled_at_utc = parse_utc8_schedule_input(raw, now_utc=now_utc)
+        except ValueError as exc:
+            self.query_one("#schedule-confirm-error", Static).update(str(exc))
+            return
+        self.dismiss(scheduled_at_utc)
+
+    @on(Input.Submitted, "#schedule-time-input")
+    def _on_schedule_input_submitted(self, _event: Input.Submitted) -> None:
+        self._submit()
+
+    @on(Button.Pressed, "#btn-schedule-confirm")
+    def _on_confirm_pressed(self) -> None:
+        self._submit()
+
+    def action_confirm(self) -> None:
+        self._submit()
+
+    @on(Button.Pressed, "#btn-schedule-cancel")
+    def _on_cancel_pressed(self) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
         self.dismiss(None)
 
 
@@ -1164,14 +1271,35 @@ class DaruiApp(App[None]):
         batch = self.current_batch
         if batch is None:
             return
+        self.push_screen(
+            ScheduleConfirmModal(
+                batch_id=batch.batch_id,
+                schedule_mode=payload.schedule_mode,
+                now_fn=self._now_fn,
+            ),
+            lambda confirmed_utc: self._finalize_stage(batch, payload, options, confirmed_utc),
+        )
+
+    def _finalize_stage(
+        self,
+        batch: InboxBatch,
+        payload: PostPayload,
+        options: ExecutionOptions,
+        confirmed_schedule_at_utc: str | None,
+    ) -> None:
+        if confirmed_schedule_at_utc is None:
+            self._set_banner("已取消加入排程，未寫入任務。", level="info")
+            return
+
+        staged_payload = payload.model_copy(update={"schedule_at": confirmed_schedule_at_utc})
         self._persist_current_draft()
 
         try:
             if self._stage_callback is not None:
-                result = self._stage_callback(payload, options, batch.fingerprint_sha256, batch.batch_id)
+                result = self._stage_callback(staged_payload, options, batch.fingerprint_sha256, batch.batch_id)
             else:
                 result = stage_job(
-                    payload,
+                    staged_payload,
                     options,
                     db_path=self.db_path,
                     fingerprint_sha256=batch.fingerprint_sha256,
@@ -1184,8 +1312,11 @@ class DaruiApp(App[None]):
             self._set_banner(f"Stage 失敗 ({exc.code}): {exc.message}", level="error")
             return
 
-        self._set_banner(f"已建立核可任務 {result.job_id}", level="ok")
-        self.push_screen(StageResultModal(result))
+        self._set_banner(
+            f"已建立核可任務 {result.job_id}（排程 {format_utc8(confirmed_schedule_at_utc)} UTC+8）",
+            level="ok",
+        )
+        self.push_screen(StageResultModal(result, scheduled_at_utc=confirmed_schedule_at_utc))
 
     # Queue & History View
     def refresh_queue_view(self) -> None:

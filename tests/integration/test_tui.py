@@ -30,6 +30,7 @@ from darui.tui.app import (
     DaruiApp,
     HelpModal,
     IgSearchModal,
+    ScheduleConfirmModal,
     StageResultModal,
     draft_path_for_batch,
     load_draft,
@@ -190,6 +191,7 @@ def _base_app(
     sleep_fn: Any = asyncio.sleep,
     cdp_health_probe: Any | None = None,
     selector_probe: Any | None = None,
+    now_fn: Any = None,
 ) -> DaruiApp:
     runtime = tmp_path / ".runtime"
     runtime.mkdir(parents=True, exist_ok=True)
@@ -213,6 +215,7 @@ def _base_app(
         cdp_health_probe=cdp_health_probe,
         selector_probe=selector_probe,
         batches=batches,
+        now_fn=now_fn,
     )
 
 
@@ -389,6 +392,9 @@ async def test_stage_succeeds_when_valid_creates_token_and_modal(tmp_path: Path)
         assert "GREEN" in lights
 
         await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        await pilot.press("enter")
         await pilot.pause()
         assert isinstance(app.screen, StageResultModal)
         assert _count_rows(app.db_path, "approval_tokens") == 1
@@ -839,6 +845,9 @@ async def test_additional_tui_flows_modal_cancel_suggestion_pick_and_queue_error
         # Stage modal opens & closes cleanly
         await pilot.press("p")
         await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        await pilot.press("enter")
+        await pilot.pause()
         assert isinstance(app.screen, StageResultModal)
         await pilot.click("#btn-stage-close")
         await pilot.pause()
@@ -996,6 +1005,97 @@ async def test_hotfix_queue_and_history_display_utc8(tmp_path: Path) -> None:
         assert "Published (UTC+8)" in hist_cols
         pub_col = hist_cols.index("Published (UTC+8)")
         assert history_table.get_row_at(0)[pub_col] == "2026-12-29 00:05:00"
+
+
+async def test_feat_schedule_confirm_blank_defaults_to_now_plus_30m(tmp_path: Path) -> None:
+    """Feature: ScheduleConfirmModal starts blank and empty submit defaults to now + 30 min."""
+    media = _make_media(tmp_path, "sched_default", 1)
+    batch = _make_batch("CWT74_Day1_SchedDefault", media, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    app = _base_app(tmp_path, batches=[batch], now_fn=lambda: fixed_now)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        assert app.screen.query_one("#schedule-time-input", Input).value == ""
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+
+    conn = connect_db(app.db_path)
+    try:
+        row = conn.execute("SELECT scheduled_at_utc FROM schedule_jobs LIMIT 1").fetchone()
+        assert row is not None
+        assert row["scheduled_at_utc"] == "2026-12-28T04:30:00Z"
+    finally:
+        conn.close()
+
+
+async def test_feat_schedule_confirm_manual_utc8_time_converts_to_utc(tmp_path: Path) -> None:
+    """Feature: manual UTC+8 schedule time is converted to UTC before staging."""
+    media = _make_media(tmp_path, "sched_manual", 1)
+    batch = _make_batch("CWT74_Day1_SchedManual", media, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    app = _base_app(tmp_path, batches=[batch], now_fn=lambda: fixed_now)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        app.screen.query_one("#schedule-time-input", Input).value = "2026-12-29 20:15"
+        await pilot.click("#btn-schedule-confirm")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+
+    conn = connect_db(app.db_path)
+    try:
+        row = conn.execute("SELECT scheduled_at_utc FROM schedule_jobs LIMIT 1").fetchone()
+        assert row is not None
+        assert row["scheduled_at_utc"] == "2026-12-29T12:15:00Z"
+    finally:
+        conn.close()
+
+
+async def test_feat_schedule_confirm_invalid_past_and_cancel_writes_nothing(tmp_path: Path) -> None:
+    """Feature: invalid format/past time keep modal open; Esc cancels without DB writes."""
+    media = _make_media(tmp_path, "sched_invalid", 1)
+    batch = _make_batch("CWT74_Day1_SchedInvalid", media, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    app = _base_app(tmp_path, batches=[batch], now_fn=lambda: fixed_now)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+
+        app.screen.query_one("#schedule-time-input", Input).value = "not-a-date"
+        await pilot.click("#btn-schedule-confirm")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        err_text = _widget_text(app.screen.query_one("#schedule-confirm-error", Static))
+        assert "格式" in err_text
+
+        # 2026-12-28 11:00 UTC+8 is 2026-12-28 03:00 UTC (1h before fixed_now)
+        # Wait for Textual Button's -active click animation to clear before clicking again.
+        await pilot.pause(0.3)
+        app.screen.query_one("#schedule-time-input", Input).value = "2026-12-28 11:00"
+        await pilot.click("#btn-schedule-confirm")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        err_text = _widget_text(app.screen.query_one("#schedule-confirm-error", Static))
+        assert "晚於" in err_text
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, ScheduleConfirmModal)
+        assert "取消" in _widget_text(app.query_one("#status-banner", Static))
+        assert _count_rows(app.db_path, "approval_tokens") == 0
+        assert _count_rows(app.db_path, "schedule_jobs") == 0
 
 
 
