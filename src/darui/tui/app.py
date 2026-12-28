@@ -786,7 +786,12 @@ class DaruiApp(App[None]):
         self._revalidate_current(check_disk=False)
 
     def _set_input_value(self, field_name: str, value: str) -> None:
-        self.query_one(f"#input-{field_name}", Input).value = value
+        widget = self.query_one(f"#input-{field_name}", Input)
+        if self._suppress_input_events:
+            with widget.prevent(Input.Changed):
+                widget.value = value
+        else:
+            widget.value = value
 
     def _get_input_value(self, field_name: str) -> str:
         return self.query_one(f"#input-{field_name}", Input).value
@@ -966,6 +971,14 @@ class DaruiApp(App[None]):
         draft["mentions"] = [m.removeprefix("@") for m in _parse_csv_tokens(self._get_input_value("mentions"))]
         return save_draft_atomic(self.drafts_dir, batch.batch_id, draft)
 
+    def _autosave_current_draft(self) -> Path | None:
+        """Persist the current batch draft immediately on user edits without clobbering status banners."""
+        try:
+            return self._persist_current_draft()
+        except DaruiError as exc:
+            self._set_banner(f"草稿自動儲存失敗 ({exc.code}): {exc.message}", level="warning")
+            return None
+
     def _hide_suggestions(self) -> None:
         sug_list = self.query_one("#suggestion-list", OptionList)
         sug_list.clear_options()
@@ -1041,6 +1054,7 @@ class DaruiApp(App[None]):
             finally:
                 self._suppress_input_events = False
             self._hide_suggestions()
+            self._autosave_current_draft()
             self._revalidate_current(check_disk=False)
 
     @on(Input.Changed)
@@ -1053,6 +1067,7 @@ class DaruiApp(App[None]):
         field_name = input_id.removeprefix("input-")
         if field_name in ("work_name", "character_name"):
             self._run_debounced_suggestion(field_name, event.value)
+        self._autosave_current_draft()
         self._revalidate_current(check_disk=False)
 
     # Actions

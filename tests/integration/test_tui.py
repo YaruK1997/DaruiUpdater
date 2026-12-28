@@ -884,3 +884,90 @@ async def test_on_mount_initializes_empty_db_schema(tmp_path: Path) -> None:
     assert "schedule_jobs" in table_names
 
 
+async def test_hotfix_draft_autosave_on_input_edit_and_batch_switch(tmp_path: Path) -> None:
+    """Hotfix: editing form fields immediately saves 0o600 draft without spurious writes on load."""
+    media_a = _make_media(tmp_path, "autosave_a", 1)
+    media_b = _make_media(tmp_path, "autosave_b", 1)
+    batch_a = _make_batch("batch_a", media_a, coser_handle="alice_cos", work_name="OldWork")
+    batch_b = _make_batch("batch_b", media_b, coser_handle="bob_cos", work_name="BobWork")
+
+    app = _base_app(tmp_path, batches=[batch_a, batch_b])
+    draft_a = draft_path_for_batch(app.drafts_dir, batch_a.batch_id)
+    draft_b = draft_path_for_batch(app.drafts_dir, batch_b.batch_id)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        assert not draft_a.exists()
+        assert not draft_b.exists()
+
+        app.query_one("#input-coser_handle", Input).value = "@edited_coser"
+        app.query_one("#input-work_name", Input).value = "UpdatedWork"
+        app.query_one("#input-extra_hashtags", Input).value = "#tagA #tagB"
+        await pilot.pause()
+
+        assert draft_a.is_file()
+        assert stat.S_IMODE(draft_a.stat().st_mode) == 0o600
+        saved_a = load_draft(app.drafts_dir, batch_a.batch_id)
+        assert saved_a is not None
+        assert saved_a["coser_handle"] == "edited_coser"
+        assert saved_a["work_name"] == "UpdatedWork"
+        assert saved_a["extra_hashtags"] == ["#tagA", "#tagB"]
+
+        batch_list = app.query_one("#batch-list", OptionList)
+        batch_list.highlighted = 1
+        await pilot.pause()
+        assert not draft_b.exists()
+
+        batch_list.highlighted = 0
+        await pilot.pause()
+        assert app.query_one("#input-coser_handle", Input).value == "edited_coser"
+        assert app.query_one("#input-work_name", Input).value == "UpdatedWork"
+        assert app.query_one("#input-extra_hashtags", Input).value == "#tagA #tagB"
+
+
+async def test_hotfix_draft_autosave_on_suggestion_select(tmp_path: Path) -> None:
+    """Hotfix: selecting a suggestion immediately persists the chosen value to draft."""
+    media = _make_media(tmp_path, "autosave_sug", 1)
+    batch = _make_batch("batch_sug", media, coser_handle="alice_cos", work_name="Initial")
+    provider = _StubSearchProvider(
+        {
+            "work": SearchResponse(
+                status="ok",
+                items=[
+                    SearchItem(
+                        value="Sousou no Frieren",
+                        label="[Bangumi] Sousou no Frieren",
+                        source="bangumi",
+                        score=0.95,
+                    )
+                ],
+            )
+        }
+    )
+
+    app = _base_app(
+        tmp_path,
+        batches=[batch],
+        search_provider=provider,
+        sleep_fn=lambda _d: asyncio.sleep(0),
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+        app.query_one("#input-work_name", Input).value = "Frieren"
+        await pilot.pause()
+        await asyncio.sleep(0.05)
+        await pilot.pause()
+
+        sug_list = app.query_one("#suggestion-list", OptionList)
+        assert sug_list.option_count == 1
+        sug_list.highlighted = 0
+        sug_list.action_select()
+        await pilot.pause()
+
+        saved = load_draft(app.drafts_dir, batch.batch_id)
+        assert saved is not None
+        assert saved["work_name"] == "Sousou no Frieren"
+
+
+
