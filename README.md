@@ -73,9 +73,46 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | `darui confirm <job_id> <confirm_token>` | 以 `BEGIN IMMEDIATE` 原子核銷一次性 `confirm_token`，依任務模式轉為 `SCHEDULED` / `DRY_RUN_DONE` / `SCHEDULED_ON_IG` 並輸出 JSON（Exit Code：`0` 成功、`1` 失敗、`2` `PAUSED_AUTH_REQUIRED`；支援 `--db-path` / `--runtime-dir` / `--inbox-dir` / `--templates-dir` / `--token-path` / `--allow-cdp-fallback`）。 |
 | `darui tui` | 啟動 Textual 4 視圖全鍵盤終端機介面。 |
 | `darui worker run-due` | 回收逾時崩潰的 `ig_native` 任務，並以 `BEGIN IMMEDIATE` 原子搶鎖執行到期 `local_queue` 任務（Exit Code 優先序 `2 > 1 > 0`）。 |
+| `darui storage cleanup-orphans [--older-than-minutes 30]` | 掃描 `media_staging_log` 中未清理且逾時的孤兒暫存物件，逐筆呼叫 `storage.delete()` 並回寫 `deleted_at_utc` / `cleanup_error`。 |
+| `darui auth init --ig-user-id <ID> --token-stdin [--verify]` | 以 `0o600` + `flock` + `os.replace` 原子初始化 `.runtime/ig_api_token.json`（不印出明文；`--verify` 呼叫 Graph API `GET /me` 驗證）。 |
 | `darui auth refresh-token [--force]` | 續期 Instagram 長效 Token（預設剩餘效期 `<= 30` 天才續期，原子寫入並維持 `0o600`）。 |
 | `darui launchd install` | 顯式安裝 macOS `launchd` plist（`worker run-due` 每 300 秒、`auth refresh-token` 每 30 天）。 |
 | `darui health-serve --host 127.0.0.1 --port 8080` | 啟動唯讀 HTTP 健康探針服務，提供 `GET /healthz`。 |
+
+---
+
+## 正式雲端暫存設定與實機驗收（`v0.5.0`）
+
+1. **設定 R2 / S3 環境變數（禁明文寫入 `config/settings.yaml`）**
+   ```bash
+   export DARUI_S3_ACCESS_KEY_ID="<ACCESS_KEY_ID>"
+   export DARUI_S3_SECRET_ACCESS_KEY="<SECRET_ACCESS_KEY>"
+   ```
+2. **更新 `config/settings.yaml`（`extra="forbid"`，僅放非機密欄位）**
+   ```yaml
+   storage:
+     endpoint_url: "https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
+     bucket: "darui-temp"
+     region: "auto"
+     public_base_url: null   # 或填入公開 CDN 網域
+     presign_ttl_seconds: 900
+   execution:
+     storage_backend: "r2"   # "local_mock" | "r2" | "s3"
+     allow_cdp_fallback: false
+   ```
+3. **初始化並驗證 IG 長效 Token**
+   ```bash
+   printf '%s' "$IG_LONG_LIVED_TOKEN" | .venv/bin/darui auth init \
+     --ig-user-id "<IG_USER_ID>" --token-stdin --expires-in-days 60 --verify
+   ```
+4. **TUI `[H]` 檢查與 1 筆實機發佈驗收**
+   - 啟動 `.venv/bin/darui tui`，按 `[H]` 確認 `TempMediaStorage` 顯示 `s3_compatible [OK] (可發布)`。
+   - 依序跑 1 筆單圖與 1 筆多圖輪播（含 `collaborator` / `user_tags`），核對 IG 貼文與 `ig_permalink`。
+5. **確認雲端暫存零殘留**
+   ```bash
+   .venv/bin/darui storage cleanup-orphans --older-than-minutes 30
+   ```
+   - 預期 `scanned: 0, deleted: 0, failed: 0`，且 `.runtime/prepared/` 無殘留目錄。
 
 ---
 

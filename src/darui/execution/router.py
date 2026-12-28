@@ -349,12 +349,13 @@ async def _cleanup_staged_uploads(
         try:
             await storage.delete(upload.object_key)
         except Exception as exc:
-            logger.warning("Cleanup delete failed for %s: %s", upload.object_key, exc)
+            safe_err = redact_secrets(str(exc))
+            logger.warning("Cleanup delete failed for %s: %s", upload.object_key, safe_err)
             _mark_staging_deleted(
                 db_path,
                 log_id=log_id,
                 deleted_at_utc=None,
-                cleanup_error=str(exc),
+                cleanup_error=safe_err,
             )
         else:
             _mark_staging_deleted(

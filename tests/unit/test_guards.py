@@ -213,3 +213,23 @@ def test_secret_redaction_filter_masks_bearer_and_query_tokens() -> None:
     assert "TOK_ARGS_789" not in record.getMessage()
     assert "TOK_ARG_ABC" not in record.getMessage()
     assert record.args == ()
+
+
+def test_redact_secrets_masks_sigv4_headers_and_presigned_query() -> None:
+    """v0.5.0: redact_secrets masks AWS SigV4 Authorization header and presigned query params."""
+    fake_cred = "R2TESTACCESSKEY01"
+    fake_sig = "deadbeef" * 8
+    raw = (
+        f"Authorization: AWS4-HMAC-SHA256 Credential={fake_cred}/20261228/auto/s3/aws4_request, "
+        f"SignedHeaders=host;x-amz-date, Signature={fake_sig} "
+        f"URL https://acct.r2.cloudflarestorage.com/bucket/job/00.jpg"
+        f"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={fake_cred}%2F20261228"
+        f"&X-Amz-Signature={fake_sig}"
+    )
+    redacted = redact_secrets(raw)
+    assert fake_cred not in redacted
+    assert fake_sig not in redacted
+    assert "Credential=[REDACTED]" in redacted
+    assert "Signature=[REDACTED]" in redacted
+    assert "X-Amz-Credential=[REDACTED]" in redacted
+    assert "X-Amz-Signature=[REDACTED]" in redacted

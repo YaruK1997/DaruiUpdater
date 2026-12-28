@@ -88,3 +88,38 @@ flowchart TD
 - **映像基礎**：`python:3.12-slim`（非 root `USER darui`）
 - **健康端點**：`GET /healthz` → HTTP `200 OK`、`{"status": "ok", "service": "darui-updater", "version": "0.4.0"}`
 - **入口**：`darui health-serve --host 0.0.0.0 --port 8080`
+
+## 4. `v0.5.0` 正式雲端（R2 / S3）與實機驗收檢查清單
+
+1. **設定環境變數（禁明文寫入 YAML）**
+   ```bash
+   export DARUI_S3_ACCESS_KEY_ID="<你的 R2/S3 Access Key ID>"
+   export DARUI_S3_SECRET_ACCESS_KEY="<你的 R2/S3 Secret Access Key>"
+   ```
+2. **設定 `config/settings.yaml`（`extra="forbid"`，僅放非機密欄位）**
+   ```yaml
+   storage:
+     endpoint_url: "https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
+     bucket: "darui-temp"
+     region: "auto"
+     public_base_url: null # 或填入公開 CDN 網域
+     presign_ttl_seconds: 900
+   execution:
+     storage_backend: "r2" # "local_mock" | "r2" | "s3"
+     allow_cdp_fallback: false
+   ```
+3. **初始化並驗證 IG 長效 Token（`0o600` + `flock`）**
+   ```bash
+   printf '%s' "$IG_LONG_LIVED_TOKEN" | .venv/bin/darui auth init \
+     --ig-user-id "<IG_USER_ID>" --token-stdin --expires-in-days 60 --verify
+   ```
+4. **TUI `[H]` 健康探測與單筆實機發佈驗收**
+   - 執行 `.venv/bin/darui tui`，按 `[H]` 確認：
+     - `TempMediaStorage` 顯示 `s3_compatible [OK] (可發布)`
+     - `Instagram Token` 顯示 `[OK]` 與剩餘天數（無明文洩漏）
+   - 先發佈 1 筆單圖與 1 筆多圖輪播（含 `collaborator` / `user_tags`），核對 IG 貼文與 `ig_permalink`。
+5. **確認零暫存殘留與孤兒回收**
+   ```bash
+   .venv/bin/darui storage cleanup-orphans --older-than-minutes 30
+   ```
+   - 預期 `scanned: 0, deleted: 0, failed: 0`，且 `.runtime/prepared/` 無殘留目錄。

@@ -42,6 +42,18 @@ _BEARER_PATTERN = re.compile(
     r"(?i)(authorization\s*[:=]\s*bearer\s+)([^\s\"',;&)]+)"
 )
 _QUERY_TOKEN_PATTERN = re.compile(r"(?i)(access_token=)([^&\s\"',;)\]]+)")
+_SIGV4_CREDENTIAL_HEADER_PATTERN = re.compile(
+    r"(?i)(AWS4-HMAC-SHA256\s+Credential=)([^/\s,\"';)]+)"
+)
+_SIGV4_SIGNATURE_HEADER_PATTERN = re.compile(
+    r"(?i)(SignedHeaders=[^,\n\"']+,\s*Signature=)([0-9a-fA-F]+)"
+)
+_AMZ_QUERY_CREDENTIAL_PATTERN = re.compile(
+    r"(?i)(X-Amz-Credential=)([^&\s\"',;)\]]+)"
+)
+_AMZ_QUERY_SIGNATURE_PATTERN = re.compile(
+    r"(?i)(X-Amz-Signature=)([^&\s\"',;)\]]+)"
+)
 
 
 def validate_cdp_endpoint(endpoint: str) -> str:
@@ -247,9 +259,13 @@ async def human_jitter(min_sec: float = 0.6, max_sec: float = 1.5) -> None:
 
 
 def redact_secrets(text: str) -> str:
-    """Redact ``Authorization: Bearer ...`` headers and ``access_token=...`` query params."""
+    """Redact Bearer tokens, ``access_token=`` query params, and AWS SigV4 credentials/signatures."""
     redacted = _BEARER_PATTERN.sub(r"\1[REDACTED]", text)
-    return _QUERY_TOKEN_PATTERN.sub(r"\1[REDACTED]", redacted)
+    redacted = _QUERY_TOKEN_PATTERN.sub(r"\1[REDACTED]", redacted)
+    redacted = _SIGV4_CREDENTIAL_HEADER_PATTERN.sub(r"\1[REDACTED]", redacted)
+    redacted = _SIGV4_SIGNATURE_HEADER_PATTERN.sub(r"\1[REDACTED]", redacted)
+    redacted = _AMZ_QUERY_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]", redacted)
+    return _AMZ_QUERY_SIGNATURE_PATTERN.sub(r"\1[REDACTED]", redacted)
 
 
 class SecretRedactionFilter(logging.Filter):
