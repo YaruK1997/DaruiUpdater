@@ -51,6 +51,7 @@ from darui.core.schemas import (
     ValidationErrorDetail,
     normalize_tui_handle,
 )
+from darui.core.settings import DaruiSettings, build_temp_storage
 from darui.core.templates import (
     DEFAULT_TEMPLATES_DIR,
     MAX_CAPTION_LENGTH,
@@ -775,16 +776,17 @@ class DaruiApp(App[None]):
     def __init__(
         self,
         *,
-        inbox_dir: Path | str = Path("media_inbox"),
-        runtime_dir: Path | str = DEFAULT_RUNTIME_ROOT,
+        settings: DaruiSettings | None = None,
+        inbox_dir: Path | str | None = None,
+        runtime_dir: Path | str | None = None,
         db_path: Path | str | None = None,
-        calendar_path: Path | str = DEFAULT_CALENDAR_PATH,
-        templates_dir: Path | str = DEFAULT_TEMPLATES_DIR,
-        known_handles_path: Path | str = DEFAULT_KNOWN_HANDLES_PATH,
-        selectors_path: Path | str = DEFAULT_SELECTORS_PATH,
+        calendar_path: Path | str | None = None,
+        templates_dir: Path | str | None = None,
+        known_handles_path: Path | str | None = None,
+        selectors_path: Path | str | None = None,
         token_path: Path | str | None = None,
         launch_agents_dir: Path | str = DEFAULT_LAUNCH_AGENTS_DIR,
-        cdp_endpoint: str = DEFAULT_CDP_ENDPOINT,
+        cdp_endpoint: str | None = None,
         storage: TempMediaStorage | None = None,
         search_provider: SearchProvider | None = None,
         stage_callback: StageCallback | None = None,
@@ -793,28 +795,58 @@ class DaruiApp(App[None]):
         selector_probe: SelectorProbe | None = None,
         batches: Sequence[InboxBatch] | None = None,
         debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
-        external_timeout_ms: int = DEFAULT_EXTERNAL_TIMEOUT_MS,
+        external_timeout_ms: int | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
-        allow_cdp_fallback: bool = False,
-        token_warn_days: int = DEFAULT_EXPIRING_WARN_DAYS,
+        allow_cdp_fallback: bool | None = None,
+        token_warn_days: int | None = None,
         now_fn: Callable[[], dt.datetime] | None = None,
     ) -> None:
         super().__init__()
-        self.inbox_dir = Path(inbox_dir)
-        self.runtime_dir = Path(runtime_dir)
+        cfg = settings
+        self.settings = cfg
+        self.inbox_dir = Path(
+            inbox_dir if inbox_dir is not None else (cfg.paths.inbox_dir if cfg else "media_inbox")
+        )
+        self.runtime_dir = Path(
+            runtime_dir if runtime_dir is not None else (cfg.paths.runtime_dir if cfg else DEFAULT_RUNTIME_ROOT)
+        )
         self.drafts_dir = self.runtime_dir / "drafts"
         self.db_path = Path(db_path) if db_path is not None else (self.runtime_dir / "darui.db")
-        self.calendar_path = Path(calendar_path)
-        self.templates_dir = Path(templates_dir)
-        self.known_handles_path = Path(known_handles_path)
-        self.selectors_path = Path(selectors_path)
+        self.calendar_path = Path(
+            calendar_path if calendar_path is not None else (cfg.paths.calendar_path if cfg else DEFAULT_CALENDAR_PATH)
+        )
+        self.templates_dir = Path(
+            templates_dir if templates_dir is not None else (cfg.paths.templates_dir if cfg else DEFAULT_TEMPLATES_DIR)
+        )
+        self.known_handles_path = Path(
+            known_handles_path
+            if known_handles_path is not None
+            else (cfg.paths.known_handles_path if cfg else DEFAULT_KNOWN_HANDLES_PATH)
+        )
+        self.selectors_path = Path(
+            selectors_path if selectors_path is not None else (cfg.paths.selectors_path if cfg else DEFAULT_SELECTORS_PATH)
+        )
         self.token_path = Path(token_path) if token_path is not None else (self.runtime_dir / "ig_api_token.json")
         self.launch_agents_dir = Path(launch_agents_dir)
-        self.cdp_endpoint = cdp_endpoint
-        self.allow_cdp_fallback = allow_cdp_fallback
-        self.token_warn_days = token_warn_days
+        self.cdp_endpoint = (
+            cdp_endpoint if cdp_endpoint is not None else (cfg.cdp.endpoint if cfg else DEFAULT_CDP_ENDPOINT)
+        )
+        self.allow_cdp_fallback = (
+            allow_cdp_fallback
+            if allow_cdp_fallback is not None
+            else (cfg.execution.allow_cdp_fallback if cfg else False)
+        )
+        self.token_warn_days = (
+            token_warn_days
+            if token_warn_days is not None
+            else (cfg.execution.token_expiring_warn_days if cfg else DEFAULT_EXPIRING_WARN_DAYS)
+        )
         self.debounce_seconds = float(debounce_seconds)
-        self.external_timeout_ms = int(external_timeout_ms)
+        self.external_timeout_ms = int(
+            external_timeout_ms
+            if external_timeout_ms is not None
+            else (cfg.search.external_timeout_ms if cfg else DEFAULT_EXTERNAL_TIMEOUT_MS)
+        )
         self._sleep_fn = sleep_fn
         self._now_fn = now_fn
 
@@ -824,9 +856,12 @@ class DaruiApp(App[None]):
             if search_provider is not None
             else CompositeSearchProvider(memory_store=self._known_handles_store)
         )
-        self._storage: TempMediaStorage = (
-            storage if storage is not None else LocalMockStorage(self.runtime_dir)
-        )
+        if storage is not None:
+            self._storage: TempMediaStorage = storage
+        elif cfg is not None:
+            self._storage = build_temp_storage(cfg, runtime_root=self.runtime_dir)
+        else:
+            self._storage = LocalMockStorage(self.runtime_dir)
         self._stage_callback = stage_callback
         self._confirm_callback = confirm_callback
         self._cdp_health_probe = cdp_health_probe
@@ -1736,7 +1771,7 @@ class DaruiApp(App[None]):
                 [
                     "TempMediaStorage",
                     f"  Backend：{st.backend} {st_light} ({pub_text})",
-                    f"  詳情：{st.detail}",
+                    f"  詳情：{redact_secrets(st.detail)}",
                 ]
             )
         )

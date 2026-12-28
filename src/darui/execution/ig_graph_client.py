@@ -663,6 +663,93 @@ async def refresh_token(
     )
 
 
+async def verify_token(
+    access_token: str,
+    *,
+    base_url: str = IG_GRAPH_BASE_URL,
+    timeout_sec: float = DEFAULT_REQUEST_TIMEOUT_SEC,
+    domain_guard: DomainGuard | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, str | None]:
+    """Verify an Instagram access token via ``GET /me?fields=id,username`` without exposing it."""
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise DaruiError(
+            code="TOKEN_INVALID",
+            field="access_token",
+            message="access_token 不可為空",
+        )
+    token = access_token.strip()
+    guard = domain_guard or DomainGuard()
+    url = guard.check(f"{base_url.rstrip('/')}/me", dry_run=False)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with httpx.AsyncClient(
+        timeout=timeout_sec,
+        follow_redirects=False,
+        transport=transport,
+    ) as client:
+        try:
+            response = await client.get(
+                url,
+                headers=headers,
+                params={"fields": "id,username"},
+            )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            safe = _sanitize_secret(f"Token 驗證網路錯誤：{exc}", token)
+            raise DaruiError(
+                code="GRAPH_API_UNAVAILABLE",
+                field="access_token",
+                message=safe,
+            ) from exc
+
+    if response.status_code in REDIRECT_STATUS_CODES:
+        location = response.headers.get("location", "")
+        if location:
+            guard.check(location, dry_run=False)
+        raise DaruiError(
+            code="GRAPH_API_UNAVAILABLE",
+            field="access_token",
+            message=f"Token 驗證收到非預期重導向 HTTP {response.status_code}",
+        )
+
+    meta_code, meta_msg = _extract_meta_error(response)
+    safe_meta_msg = _sanitize_secret(meta_msg, token)
+
+    if response.status_code == 401 or meta_code == META_AUTH_ERROR_CODE:
+        raise DaruiError(
+            code="PAUSED_AUTH_REQUIRED",
+            field="access_token",
+            message=f"Token 驗證失敗（HTTP {response.status_code}, code={meta_code}）：{safe_meta_msg}",
+        )
+    if response.status_code >= 400:
+        raise DaruiError(
+            code="GRAPH_API_ERROR",
+            field="access_token",
+            message=f"Token 驗證被拒絕（HTTP {response.status_code}）：{safe_meta_msg}",
+        )
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise DaruiError(
+            code="GRAPH_API_UNAVAILABLE",
+            field="access_token",
+            message="Token 驗證回應並非有效 JSON",
+        ) from exc
+
+    if not isinstance(data, dict) or not data.get("id"):
+        raise DaruiError(
+            code="GRAPH_API_UNAVAILABLE",
+            field="access_token",
+            message="Token 驗證回應缺少帳戶 id",
+        )
+    username = data.get("username")
+    return {
+        "id": str(data["id"]),
+        "username": str(username) if isinstance(username, str) and username.strip() else None,
+    }
+
+
 class IgGraphClient:
     """Async official Instagram Graph API v22.0 client (FR-07 #4, AC-26, EC-39, EC-42)."""
 
