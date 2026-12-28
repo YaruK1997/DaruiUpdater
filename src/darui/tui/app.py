@@ -284,6 +284,7 @@ class HelpModal(ModalScreen[None]):
                     [
                         "  [S]  IG Search Modal（搜尋並回填 coser_handle，自動去除 @）",
                         "  [E]  編輯當前批次欄位",
+                        "  [Ctrl+S] 儲存當前批次草稿（於輸入框內亦可觸發）",
                         "  [V]  重跑 FR-02~04 校驗並更新預覽與紅綠燈",
                         "  [P]  Stage 產生核可 Token（驗證失敗時阻擋，不寫入 DB）",
                         "  [Q]  切換 Schedule Queue & History 視圖",
@@ -490,6 +491,7 @@ class DaruiApp(App[None]):
     BINDINGS = [
         Binding("s", "open_ig_search", "IG搜尋"),
         Binding("e", "focus_edit", "編輯"),
+        Binding("ctrl+s", "save_draft", "儲存草稿", priority=True),
         Binding("v", "revalidate", "校驗"),
         Binding("p", "stage_current", "Stage"),
         Binding("q", "show_queue", "佇列/歷史"),
@@ -971,14 +973,6 @@ class DaruiApp(App[None]):
         draft["mentions"] = [m.removeprefix("@") for m in _parse_csv_tokens(self._get_input_value("mentions"))]
         return save_draft_atomic(self.drafts_dir, batch.batch_id, draft)
 
-    def _autosave_current_draft(self) -> Path | None:
-        """Persist the current batch draft immediately on user edits without clobbering status banners."""
-        try:
-            return self._persist_current_draft()
-        except DaruiError as exc:
-            self._set_banner(f"草稿自動儲存失敗 ({exc.code}): {exc.message}", level="warning")
-            return None
-
     def _hide_suggestions(self) -> None:
         sug_list = self.query_one("#suggestion-list", OptionList)
         sug_list.clear_options()
@@ -1054,7 +1048,6 @@ class DaruiApp(App[None]):
             finally:
                 self._suppress_input_events = False
             self._hide_suggestions()
-            self._autosave_current_draft()
             self._revalidate_current(check_disk=False)
 
     @on(Input.Changed)
@@ -1067,7 +1060,6 @@ class DaruiApp(App[None]):
         field_name = input_id.removeprefix("input-")
         if field_name in ("work_name", "character_name"):
             self._run_debounced_suggestion(field_name, event.value)
-        self._autosave_current_draft()
         self._revalidate_current(check_disk=False)
 
     # Actions
@@ -1088,6 +1080,18 @@ class DaruiApp(App[None]):
     def action_focus_edit(self) -> None:
         self.action_show_inbox()
         self.query_one("#input-coser_handle", Input).focus()
+
+    def action_save_draft(self) -> None:
+        if self.current_batch is None:
+            self._set_banner("尚未選取批次，無法儲存草稿。", level="warning")
+            return
+        try:
+            draft_path = self._persist_current_draft()
+        except DaruiError as exc:
+            self._set_banner(f"草稿儲存失敗 ({exc.code}): {exc.message}", level="error")
+            return
+        if draft_path is not None:
+            self._set_banner(f"已儲存草稿：{draft_path.name}", level="ok")
 
     def action_revalidate(self) -> None:
         ok = self._revalidate_current(check_disk=True)

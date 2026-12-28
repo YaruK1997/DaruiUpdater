@@ -884,10 +884,10 @@ async def test_on_mount_initializes_empty_db_schema(tmp_path: Path) -> None:
     assert "schedule_jobs" in table_names
 
 
-async def test_hotfix_draft_autosave_on_input_edit_and_batch_switch(tmp_path: Path) -> None:
-    """Hotfix: editing form fields immediately saves 0o600 draft without spurious writes on load."""
-    media_a = _make_media(tmp_path, "autosave_a", 1)
-    media_b = _make_media(tmp_path, "autosave_b", 1)
+async def test_hotfix_draft_save_triggered_only_by_ctrl_s(tmp_path: Path) -> None:
+    """Hotfix: editing form fields does not auto-save; Ctrl+S saves 0o600 draft even inside Input."""
+    media_a = _make_media(tmp_path, "save_ctrl_s_a", 1)
+    media_b = _make_media(tmp_path, "save_ctrl_s_b", 1)
     batch_a = _make_batch("batch_a", media_a, coser_handle="alice_cos", work_name="OldWork")
     batch_b = _make_batch("batch_b", media_b, coser_handle="bob_cos", work_name="BobWork")
 
@@ -900,9 +900,18 @@ async def test_hotfix_draft_autosave_on_input_edit_and_batch_switch(tmp_path: Pa
         assert not draft_a.exists()
         assert not draft_b.exists()
 
+        app.query_one("#input-coser_handle", Input).focus()
         app.query_one("#input-coser_handle", Input).value = "@edited_coser"
-        app.query_one("#input-work_name", Input).value = "UpdatedWork"
+        work_input = app.query_one("#input-work_name", Input)
+        work_input.value = "UpdatedWork"
         app.query_one("#input-extra_hashtags", Input).value = "#tagA #tagB"
+        await pilot.pause()
+
+        assert not draft_a.exists()
+
+        work_input.focus()
+        await pilot.pause()
+        await pilot.press("ctrl+s")
         await pilot.pause()
 
         assert draft_a.is_file()
@@ -912,6 +921,7 @@ async def test_hotfix_draft_autosave_on_input_edit_and_batch_switch(tmp_path: Pa
         assert saved_a["coser_handle"] == "edited_coser"
         assert saved_a["work_name"] == "UpdatedWork"
         assert saved_a["extra_hashtags"] == ["#tagA", "#tagB"]
+        assert "已儲存草稿" in _widget_text(app.query_one("#status-banner", Static))
 
         batch_list = app.query_one("#batch-list", OptionList)
         batch_list.highlighted = 1
@@ -925,49 +935,15 @@ async def test_hotfix_draft_autosave_on_input_edit_and_batch_switch(tmp_path: Pa
         assert app.query_one("#input-extra_hashtags", Input).value == "#tagA #tagB"
 
 
-async def test_hotfix_draft_autosave_on_suggestion_select(tmp_path: Path) -> None:
-    """Hotfix: selecting a suggestion immediately persists the chosen value to draft."""
-    media = _make_media(tmp_path, "autosave_sug", 1)
-    batch = _make_batch("batch_sug", media, coser_handle="alice_cos", work_name="Initial")
-    provider = _StubSearchProvider(
-        {
-            "work": SearchResponse(
-                status="ok",
-                items=[
-                    SearchItem(
-                        value="Sousou no Frieren",
-                        label="[Bangumi] Sousou no Frieren",
-                        source="bangumi",
-                        score=0.95,
-                    )
-                ],
-            )
-        }
-    )
-
-    app = _base_app(
-        tmp_path,
-        batches=[batch],
-        search_provider=provider,
-        sleep_fn=lambda _d: asyncio.sleep(0),
-    )
+async def test_hotfix_draft_save_no_batch_warns(tmp_path: Path) -> None:
+    """Hotfix: Ctrl+S with no batch selected shows warning banner instead of crashing."""
+    app = _base_app(tmp_path, batches=[])
 
     async with app.run_test(size=(100, 32)) as pilot:
         await pilot.pause()
-        app.query_one("#input-work_name", Input).value = "Frieren"
+        await pilot.press("ctrl+s")
         await pilot.pause()
-        await asyncio.sleep(0.05)
-        await pilot.pause()
-
-        sug_list = app.query_one("#suggestion-list", OptionList)
-        assert sug_list.option_count == 1
-        sug_list.highlighted = 0
-        sug_list.action_select()
-        await pilot.pause()
-
-        saved = load_draft(app.drafts_dir, batch.batch_id)
-        assert saved is not None
-        assert saved["work_name"] == "Sousou no Frieren"
+        assert "尚未選取批次" in _widget_text(app.query_one("#status-banner", Static))
 
 
 
