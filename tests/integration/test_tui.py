@@ -946,4 +946,56 @@ async def test_hotfix_draft_save_no_batch_warns(tmp_path: Path) -> None:
         assert "尚未選取批次" in _widget_text(app.query_one("#status-banner", Static))
 
 
+async def test_hotfix_queue_and_history_display_utc8(tmp_path: Path) -> None:
+    """Hotfix: Queue and History views display timestamps converted from UTC to UTC+8."""
+    media = _make_media(tmp_path, "utc8_display", 1)
+    app = _base_app(tmp_path, batches=[])
+    payload = PostPayload(
+        template_id="ig_cosplay_event_v1",
+        coser_handle="alice_cos",
+        year=2026,
+        month_abbr="Dec.",
+        day=28,
+        event_code="CWT74",
+        day_num=1,
+        media_paths=media,
+    )
+    stage_job(
+        payload,
+        ExecutionOptions(),
+        db_path=app.db_path,
+        fingerprint_sha256="f" * 64,
+        templates_dir=TEMPLATES_DIR,
+        batch_id="utc8_batch",
+        now=dt.datetime(2026, 12, 28, 4, 30, 0, tzinfo=dt.timezone.utc),
+    )
+    record_publish(
+        app.db_path,
+        fingerprint_sha256="f" * 64,
+        job_id="job_utc8_hist",
+        batch_id="utc8_batch",
+        coser_handle="alice_cos",
+        event_code="CWT74",
+        ig_media_id="123456",
+        published_at="2026-12-28T16:05:00Z",
+    )
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("q")
+        await pilot.pause()
+
+        jobs_table = app.query_one("#jobs-table", DataTable)
+        job_cols = [str(col.label) for col in jobs_table.columns.values()]
+        assert "Scheduled (UTC+8)" in job_cols
+        sched_col = job_cols.index("Scheduled (UTC+8)")
+        assert jobs_table.get_row_at(0)[sched_col] == "2026-12-28 12:30:00"
+
+        history_table = app.query_one("#history-table", DataTable)
+        hist_cols = [str(col.label) for col in history_table.columns.values()]
+        assert "Published (UTC+8)" in hist_cols
+        pub_col = hist_cols.index("Published (UTC+8)")
+        assert history_table.get_row_at(0)[pub_col] == "2026-12-29 00:05:00"
+
+
 

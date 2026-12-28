@@ -78,7 +78,7 @@ from darui.scheduler.launchd import (
     WORKER_PLIST_FILENAME,
 )
 from darui.scheduler.service import cancel_job, retry_job
-from darui.storage.db import DEFAULT_DB_PATH, connect_db, init_db
+from darui.storage.db import DEFAULT_DB_PATH, connect_db, format_utc, init_db, parse_utc
 from darui.storage.history import PublishHistoryEntry, list_publish_history
 from darui.storage.known_handles import DEFAULT_KNOWN_HANDLES_PATH, KnownHandlesStore
 from darui.storage.temp_storage import LocalMockStorage, StorageHealth, TempMediaStorage
@@ -90,6 +90,18 @@ DEFAULT_EXTERNAL_TIMEOUT_MS = 5000
 MIN_TERMINAL_WIDTH = 80
 MIN_TERMINAL_HEIGHT = 24
 DRAFT_FILE_MODE = 0o600
+UTC_PLUS_8 = dt.timezone(dt.timedelta(hours=8))
+
+
+def format_utc8(utc_value: str | None) -> str:
+    """Convert a UTC ISO-8601 timestamp string to ``YYYY-MM-DD HH:MM:SS`` in UTC+8."""
+    if not utc_value or not str(utc_value).strip():
+        return "-"
+    try:
+        parsed = parse_utc(str(utc_value).strip())
+    except ValueError:
+        return str(utc_value)
+    return parsed.astimezone(UTC_PLUS_8).strftime("%Y-%m-%d %H:%M:%S")
 
 SleepFn = Callable[[float], Awaitable[None]]
 StageCallback = Callable[[PostPayload, ExecutionOptions, str, str], StageResult]
@@ -322,7 +334,7 @@ class StageResultModal(ModalScreen[None]):
             yield Static("已建立核可任務（PENDING_APPROVAL）", classes="section-title")
             yield Static(f"Job ID: {self._result.job_id}")
             yield Static(f"Payload SHA-256: {self._result.payload_sha256[:16]}...")
-            yield Static(f"Expires (UTC): {self._result.expires_at_utc}")
+            yield Static(f"Expires (UTC+8): {format_utc8(self._result.expires_at_utc)}")
             yield Static(f"Confirm Token (一次性核可): {self._result.confirm_token}")
             with VerticalScroll(id="stage-preview"):
                 yield Static(self._result.preview_caption, markup=False)
@@ -651,9 +663,9 @@ class DaruiApp(App[None]):
 
     def on_mount(self) -> None:
         jobs_table = self.query_one("#jobs-table", DataTable)
-        jobs_table.add_columns("Job ID", "Batch", "Mode", "Status", "Scheduled (UTC)", "Track", "Error")
+        jobs_table.add_columns("Job ID", "Batch", "Mode", "Status", "Scheduled (UTC+8)", "Track", "Error")
         history_table = self.query_one("#history-table", DataTable)
-        history_table.add_columns("Batch", "Coser", "Event", "Repost#", "Media ID", "Published (UTC)")
+        history_table.add_columns("Batch", "Coser", "Event", "Repost#", "Media ID", "Published (UTC+8)")
 
         self._apply_resize_guard(self.size.width, self.size.height)
         try:
@@ -1195,7 +1207,7 @@ class DaruiApp(App[None]):
                 str(row["batch_id"]),
                 str(row["schedule_mode"]),
                 str(row["status"]),
-                str(row["scheduled_at_utc"]),
+                format_utc8(str(row["scheduled_at_utc"])),
                 str(row["track_used"] or "-"),
                 str(row["last_error_code"] or "-"),
                 key=str(row["job_id"]),
@@ -1207,7 +1219,7 @@ class DaruiApp(App[None]):
                 entry.event_code,
                 str(entry.repost_seq),
                 entry.ig_media_id or "-",
-                entry.published_at_utc,
+                format_utc8(entry.published_at_utc),
                 key=f"hist-{entry.id}",
             )
 
