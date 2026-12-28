@@ -161,8 +161,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_worker_run_due(args: argparse.Namespace) -> int:
-    if not Path(args.db_path).exists():
-        init_db(args.db_path)
+    init_db(args.db_path)
 
     graph_client: IgGraphClient | None = None
     if Path(args.token_path).is_file():

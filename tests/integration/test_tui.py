@@ -844,3 +844,43 @@ async def test_additional_tui_flows_modal_cancel_suggestion_pick_and_queue_error
         await pilot.pause()
         assert not isinstance(app.screen, StageResultModal)
 
+
+async def test_on_mount_initializes_empty_db_schema(tmp_path: Path) -> None:
+    """Hotfix: DaruiApp.on_mount initializes schema when SQLite DB file exists with 0 tables."""
+    runtime = tmp_path / ".runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    db_path = runtime / "darui.db"
+    connect_db(db_path).close()
+
+    inbox_dir = tmp_path / "media_inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+    app = DaruiApp(
+        inbox_dir=inbox_dir,
+        runtime_dir=runtime,
+        db_path=db_path,
+        calendar_path=CALENDAR_PATH,
+        templates_dir=TEMPLATES_DIR,
+        known_handles_path=tmp_path / "config" / "known_handles.local.yaml",
+        selectors_path=SELECTORS_PATH,
+        token_path=runtime / "ig_api_token.json",
+        launch_agents_dir=tmp_path / "LaunchAgents",
+        storage=_FakeStorage(),
+        batches=[],
+    )
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        await pilot.pause()
+
+    conn = connect_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+        table_names = {str(row["name"]) for row in rows}
+    finally:
+        conn.close()
+
+    assert "publish_history" in table_names
+    assert "schedule_jobs" in table_names
+
+

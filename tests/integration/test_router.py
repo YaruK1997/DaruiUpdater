@@ -1472,3 +1472,24 @@ async def test_s2_003_dry_run_exception_marks_job_failed(tmp_path: Path) -> None
     assert row["status"] == "FAILED"
     assert row["last_error_code"] == "FAILED_MEDIA_MISSING"
 
+
+def test_stage_job_initializes_empty_db_schema(tmp_path: Path) -> None:
+    """Hotfix: stage_job initializes schema when SQLite DB file exists with 0 tables."""
+    db_path = tmp_path / "empty.db"
+    connect_db(db_path).close()
+    images = _make_images(tmp_path / "inbox" / "hotfix_empty_db", count=1)
+
+    staged = stage_job(
+        _make_payload(images),
+        ExecutionOptions(),
+        db_path=db_path,
+        fingerprint_sha256="e" * 64,
+        templates_dir=TEMPLATES_DIR,
+        now=BASE_NOW,
+    )
+
+    assert staged.job_id.startswith("job_")
+    row = _read_job(db_path, staged.job_id)
+    assert row["status"] == "PENDING_APPROVAL"
+
+

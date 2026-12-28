@@ -26,7 +26,7 @@ from darui.storage.approvals import (
     consume_approval_token_in_tx,
     issue_approval_token_in_tx,
 )
-from darui.storage.db import DEFAULT_DB_PATH, connect_db, format_utc, parse_utc, transaction
+from darui.storage.db import DEFAULT_DB_PATH, connect_db, format_utc, init_db, parse_utc, transaction
 from darui.storage.history import has_published, record_publish
 from darui.storage.temp_storage import (
     LocalMockStorage,
@@ -389,6 +389,7 @@ def stage_job(
 ) -> StageResult:
     """Create a ``PENDING_APPROVAL`` job and single-use CSPRNG approval token (FR-07 #1)."""
     now_utc = _ensure_utc(now)
+    init_db(db_path, now=now_utc)
 
     if has_published(db_path, fingerprint_sha256) and not options.force_redraft:
         raise DaruiError(

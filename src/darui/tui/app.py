@@ -78,7 +78,7 @@ from darui.scheduler.launchd import (
     WORKER_PLIST_FILENAME,
 )
 from darui.scheduler.service import cancel_job, retry_job
-from darui.storage.db import DEFAULT_DB_PATH, connect_db
+from darui.storage.db import DEFAULT_DB_PATH, connect_db, init_db
 from darui.storage.history import PublishHistoryEntry, list_publish_history
 from darui.storage.known_handles import DEFAULT_KNOWN_HANDLES_PATH, KnownHandlesStore
 from darui.storage.temp_storage import LocalMockStorage, StorageHealth, TempMediaStorage
@@ -654,6 +654,10 @@ class DaruiApp(App[None]):
         history_table.add_columns("Batch", "Coser", "Event", "Repost#", "Media ID", "Published (UTC)")
 
         self._apply_resize_guard(self.size.width, self.size.height)
+        try:
+            init_db(self.db_path, now=self._now_fn() if self._now_fn else None)
+        except DaruiError as exc:
+            self._set_banner(f"資料庫初始化失敗 ({exc.code}): {exc.message}", level="error")
         self.refresh_batches()
 
     def on_resize(self, event: events.Resize) -> None:
