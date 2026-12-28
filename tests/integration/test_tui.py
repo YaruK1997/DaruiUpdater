@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 import yaml
+from PIL import Image
 from textual.widgets import Checkbox, ContentSwitcher, DataTable, Input, OptionList, Static
 
 from darui.core.exif_reader import ExifSummary
@@ -25,8 +26,9 @@ from darui.execution.router import stage_job
 from darui.providers.base import SearchItem, SearchResponse, SearchScope
 from darui.storage.db import connect_db, init_db
 from darui.storage.history import record_publish
-from darui.storage.temp_storage import StorageHealth
+from darui.storage.temp_storage import LocalMockStorage, StorageHealth
 from darui.tui.app import (
+    ConfirmTokenModal,
     DaruiApp,
     HelpModal,
     IgSearchModal,
@@ -192,6 +194,8 @@ def _base_app(
     cdp_health_probe: Any | None = None,
     selector_probe: Any | None = None,
     now_fn: Any = None,
+    storage: Any | None = None,
+    confirm_callback: Any | None = None,
 ) -> DaruiApp:
     runtime = tmp_path / ".runtime"
     runtime.mkdir(parents=True, exist_ok=True)
@@ -209,8 +213,9 @@ def _base_app(
         selectors_path=SELECTORS_PATH,
         token_path=runtime / "ig_api_token.json",
         launch_agents_dir=tmp_path / "LaunchAgents",
-        storage=_FakeStorage(),
+        storage=storage if storage is not None else _FakeStorage(),
         search_provider=search_provider,
+        confirm_callback=confirm_callback,
         sleep_fn=sleep_fn,
         cdp_health_probe=cdp_health_probe,
         selector_probe=selector_probe,
@@ -1096,6 +1101,186 @@ async def test_feat_schedule_confirm_invalid_past_and_cancel_writes_nothing(tmp_
         assert "取消" in _widget_text(app.query_one("#status-banner", Static))
         assert _count_rows(app.db_path, "approval_tokens") == 0
         assert _count_rows(app.db_path, "schedule_jobs") == 0
+
+
+def _make_real_jpeg(tmp_path: Path, batch_name: str, filename: str = "photo_01.jpg") -> list[Path]:
+    folder = tmp_path / "media_inbox" / batch_name
+    folder.mkdir(parents=True, exist_ok=True)
+    img_path = folder / filename
+    img = Image.new("RGB", (64, 80), color=(180, 120, 200))
+    img.save(img_path, format="JPEG")
+    return [img_path]
+
+
+async def test_tui_dry_run_immediate_confirm_transitions_to_dry_run_done(tmp_path: Path) -> None:
+    """Dry-Run checkbox + '立即核可' transitions job to DRY_RUN_DONE, consumes token, writes 0 history."""
+    media = _make_real_jpeg(tmp_path, "CWT74_Day1_DryRun")
+    batch = _make_batch("CWT74_Day1_DryRun", media, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    runtime = tmp_path / ".runtime"
+    app = _base_app(
+        tmp_path,
+        batches=[batch],
+        now_fn=lambda: fixed_now,
+        storage=LocalMockStorage(runtime),
+    )
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+
+        app.screen.query_one("#schedule-dry-run", Checkbox).value = True
+        await pilot.click("#btn-schedule-confirm")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+
+        await pilot.pause(0.3)
+        await pilot.click("#btn-stage-confirm")
+        await pilot.pause(0.5)
+        assert not isinstance(app.screen, StageResultModal)
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "DRY_RUN_DONE" in banner
+
+    conn = connect_db(app.db_path)
+    try:
+        job_row = conn.execute("SELECT status, track_used FROM schedule_jobs LIMIT 1").fetchone()
+        assert job_row is not None
+        assert job_row["status"] == "DRY_RUN_DONE"
+        assert job_row["track_used"] == "dry_run"
+
+        tok_row = conn.execute("SELECT used_at_utc FROM approval_tokens LIMIT 1").fetchone()
+        assert tok_row is not None
+        assert tok_row["used_at_utc"] is not None
+    finally:
+        conn.close()
+
+    assert _count_rows(app.db_path, "publish_history") == 0
+
+
+async def test_tui_queue_manual_approve_wrong_token_then_correct_token(tmp_path: Path) -> None:
+    """Close StageResultModal -> Queue [A] -> wrong token stays open & redacted -> right token SCHEDULED."""
+    media = _make_media(tmp_path, "CWT74_Day1_ManualApprove", 1)
+    batch = _make_batch("CWT74_Day1_ManualApprove", media, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    app = _base_app(tmp_path, batches=[batch], now_fn=lambda: fixed_now)
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, StageResultModal)
+        confirm_token = app.screen._result.confirm_token
+        job_id = app.screen._result.job_id
+
+        # Dismiss without approving
+        await pilot.click("#btn-stage-close")
+        await pilot.pause()
+        assert not isinstance(app.screen, StageResultModal)
+
+        # Open Queue view and press [A]
+        await pilot.press("q")
+        await pilot.pause()
+        assert app.query_one("#view-switcher", ContentSwitcher).current == "view-queue"
+        await pilot.press("a")
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmTokenModal)
+
+        wrong_token = "WRONG_SECRET_TOKEN_123456"
+        app.screen.query_one("#confirm-token-input", Input).value = wrong_token
+        await pilot.click("#btn-confirm-token-submit")
+        await pilot.pause(0.3)
+        assert isinstance(app.screen, ConfirmTokenModal)
+        err_text = _widget_text(app.screen.query_one("#confirm-token-error", Static))
+        assert "TOKEN_NOT_FOUND" in err_text
+        assert wrong_token not in err_text
+
+        # Now submit the real token
+        await pilot.pause(0.3)
+        app.screen.query_one("#confirm-token-input", Input).value = confirm_token
+        await pilot.click("#btn-confirm-token-submit")
+        await pilot.pause(0.3)
+        assert not isinstance(app.screen, ConfirmTokenModal)
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "SCHEDULED" in banner
+        assert confirm_token not in banner
+
+        jobs_table = app.query_one("#jobs-table", DataTable)
+        assert jobs_table.row_count == 1
+        assert jobs_table.get_row_at(0)[0] == job_id
+        assert jobs_table.get_row_at(0)[3] == "SCHEDULED"
+
+    conn = connect_db(app.db_path)
+    try:
+        tok_row = conn.execute("SELECT used_at_utc FROM approval_tokens LIMIT 1").fetchone()
+        assert tok_row is not None
+        assert tok_row["used_at_utc"] is not None
+    finally:
+        conn.close()
+
+
+async def test_tui_queue_approve_non_pending_shows_warning_no_db_write(tmp_path: Path) -> None:
+    """Pressing [A] on a non-PENDING_APPROVAL job shows warning banner without modal or DB changes."""
+    media = _make_media(tmp_path, "CWT74_Day1_NonPending", 1)
+    fixed_now = dt.datetime(2026, 12, 28, 4, 0, 0, tzinfo=dt.timezone.utc)
+    app = _base_app(tmp_path, batches=[], now_fn=lambda: fixed_now)
+
+    payload = PostPayload(
+        coser_handle="alice_cos",
+        year=2026,
+        month_abbr="Dec.",
+        day=12,
+        event_code="CWT74",
+        day_num=1,
+        media_paths=media,
+        schedule_at="2026-12-28T06:00:00Z",
+    )
+    staged = stage_job(
+        payload,
+        ExecutionOptions(),
+        db_path=app.db_path,
+        fingerprint_sha256="fp_non_pending_001",
+        templates_dir=TEMPLATES_DIR,
+        batch_id="CWT74_Day1_NonPending",
+        now=fixed_now,
+    )
+    # Transition job out of PENDING_APPROVAL to CANCELLED
+    conn = connect_db(app.db_path)
+    try:
+        conn.execute(
+            "UPDATE schedule_jobs SET status = 'CANCELLED' WHERE job_id = ?",
+            (staged.job_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.press("q")
+        await pilot.pause()
+        await pilot.press("a")
+        await pilot.pause()
+        assert not isinstance(app.screen, ConfirmTokenModal)
+        banner = _widget_text(app.query_one("#status-banner", Static))
+        assert "PENDING_APPROVAL" in banner
+        assert "CANCELLED" in banner
+
+    conn = connect_db(app.db_path)
+    try:
+        tok_row = conn.execute("SELECT used_at_utc FROM approval_tokens LIMIT 1").fetchone()
+        assert tok_row is not None
+        assert tok_row["used_at_utc"] is None
+        job_row = conn.execute("SELECT status FROM schedule_jobs WHERE job_id = ?", (staged.job_id,)).fetchone()
+        assert job_row is not None
+        assert job_row["status"] == "CANCELLED"
+    finally:
+        conn.close()
+
 
 
 

@@ -65,10 +65,17 @@ from darui.core.verifier import (
 from darui.execution.ig_graph_client import (
     DEFAULT_EXPIRING_WARN_DAYS,
     DEFAULT_TOKEN_PATH,
+    IgGraphClient,
     TokenStatus,
     check_token_health,
 )
-from darui.execution.router import DEFAULT_RUNTIME_ROOT, StageResult, stage_job
+from darui.execution.router import (
+    DEFAULT_RUNTIME_ROOT,
+    PublishResult,
+    StageResult,
+    confirm_job,
+    stage_job,
+)
 from darui.providers.base import SearchItem, SearchProvider, SearchResponse, SearchScope
 from darui.providers.composite import CompositeSearchProvider
 from darui.providers.ig_funnel import DEFAULT_CDP_ENDPOINT, DEFAULT_SELECTORS_PATH
@@ -142,10 +149,21 @@ def parse_utc8_schedule_input(raw: str, *, now_utc: dt.datetime) -> str:
 
 SleepFn = Callable[[float], Awaitable[None]]
 StageCallback = Callable[[PostPayload, ExecutionOptions, str, str], StageResult]
+ConfirmCallback = Callable[[str, str], Awaitable[PublishResult]]
 CdpHealthProbe = Callable[[], Awaitable[tuple[bool, str]]]
 SelectorProbe = Callable[[str, list[str]], Awaitable[Literal["ok", "warn", "fail"]]]
 
 _NUMERIC_FIELDS: tuple[str, ...] = ("year", "day", "day_num")
+
+
+def _scrub_secret_text(message: str, *secrets_to_mask: str | None) -> str:
+    safe = redact_secrets(message)
+    for secret in secrets_to_mask:
+        if isinstance(secret, str):
+            stripped = secret.strip()
+            if stripped:
+                safe = safe.replace(stripped, "[REDACTED]")
+    return safe
 
 
 @dataclass(frozen=True)
@@ -341,6 +359,7 @@ class HelpModal(ModalScreen[None]):
                         "  [I]  返回 Inbox & Drafts 主畫面",
                         "  [C]  Queue 視圖：取消選取任務",
                         "  [R]  Queue 視圖：人工重試選取任務（轉 PENDING_APPROVAL）",
+                        "  [A]  Queue 視圖：核可選取的 PENDING_APPROVAL 任務",
                         "  [?]  開啟/關閉本說明",
                         "  [Ctrl+Q] 離開程式",
                     ]
@@ -354,18 +373,24 @@ class HelpModal(ModalScreen[None]):
         self.dismiss(None)
 
 
-class StageResultModal(ModalScreen[None]):
+class StageResultModal(ModalScreen[PublishResult | None]):
     """Modal displaying one-time approval token and caption preview after ``stage_job`` (FR-07/10)."""
 
     BINDINGS = [
-        Binding("escape", "dismiss", "關閉"),
-        Binding("enter", "dismiss", "確認"),
+        Binding("escape", "close_later", "稍後核可"),
     ]
 
-    def __init__(self, result: StageResult, *, scheduled_at_utc: str | None = None) -> None:
+    def __init__(
+        self,
+        result: StageResult,
+        *,
+        scheduled_at_utc: str | None = None,
+        confirm_handler: ConfirmCallback | None = None,
+    ) -> None:
         super().__init__()
         self._result = result
         self._scheduled_at_utc = scheduled_at_utc
+        self._confirm_handler = confirm_handler
 
     def compose(self) -> ComposeResult:
         with Vertical(id="stage-dialog"):
@@ -378,15 +403,132 @@ class StageResultModal(ModalScreen[None]):
             yield Static(f"Confirm Token (一次性核可): {self._result.confirm_token}")
             with VerticalScroll(id="stage-preview"):
                 yield Static(self._result.preview_caption, markup=False)
+            yield Static("", id="stage-confirm-error", markup=False)
             with Horizontal(id="stage-actions"):
-                yield Button("關閉 (Enter/Esc)", id="btn-stage-close", variant="primary")
+                yield Button(
+                    "立即核可 (Confirm)",
+                    id="btn-stage-confirm",
+                    variant="success",
+                    disabled=self._confirm_handler is None,
+                )
+                yield Button("稍後核可 (Esc)", id="btn-stage-close", variant="default")
+
+    def action_close_later(self) -> None:
+        self.dismiss(None)
 
     @on(Button.Pressed, "#btn-stage-close")
     def _close(self) -> None:
         self.dismiss(None)
 
+    @on(Button.Pressed, "#btn-stage-confirm")
+    def _on_confirm_pressed(self) -> None:
+        if self._confirm_handler is None:
+            self.query_one("#stage-confirm-error", Static).update("尚未設定核可處理函式。")
+            return
+        self.query_one("#btn-stage-confirm", Button).disabled = True
+        self.query_one("#stage-confirm-error", Static).update("")
+        self._execute_confirm()
 
-class ScheduleConfirmModal(ModalScreen[str | None]):
+    @work(exclusive=True, group="stage_confirm")
+    async def _execute_confirm(self) -> None:
+        assert self._confirm_handler is not None
+        try:
+            pub_result = await self._confirm_handler(
+                self._result.job_id,
+                self._result.confirm_token,
+            )
+        except DaruiError as exc:
+            safe = _scrub_secret_text(exc.message, self._result.confirm_token)
+            self.query_one("#stage-confirm-error", Static).update(f"核可失敗 ({exc.code}): {safe}")
+            self.query_one("#btn-stage-confirm", Button).disabled = False
+            return
+        except Exception as exc:
+            safe = _scrub_secret_text(str(exc), self._result.confirm_token)
+            self.query_one("#stage-confirm-error", Static).update(f"核可失敗: {safe}")
+            self.query_one("#btn-stage-confirm", Button).disabled = False
+            return
+        self.dismiss(pub_result)
+
+
+class ConfirmTokenModal(ModalScreen[PublishResult | None]):
+    """Manual one-time confirm_token modal opened from Queue view (``[A]``)."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "取消"),
+    ]
+
+    def __init__(
+        self,
+        *,
+        job_id: str,
+        batch_id: str,
+        confirm_handler: ConfirmCallback,
+    ) -> None:
+        super().__init__()
+        self._job_id = job_id
+        self._batch_id = batch_id
+        self._confirm_handler = confirm_handler
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="confirm-token-dialog"):
+            yield Static("手動核可任務（FR-07）", classes="section-title")
+            yield Static(f"Job ID: {self._job_id}  ｜  Batch: {self._batch_id}", markup=False)
+            yield Input(
+                value="",
+                placeholder="貼上一次性 confirm_token",
+                password=True,
+                id="confirm-token-input",
+            )
+            yield Static("", id="confirm-token-error", markup=False)
+            with Horizontal(id="confirm-token-actions"):
+                yield Button("確認核可 (Enter)", id="btn-confirm-token-submit", variant="success")
+                yield Button("取消 (Esc)", id="btn-confirm-token-cancel", variant="default")
+
+    def on_mount(self) -> None:
+        self.query_one("#confirm-token-input", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#btn-confirm-token-cancel")
+    def _on_cancel_pressed(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        token = self.query_one("#confirm-token-input", Input).value.strip()
+        if not token:
+            self.query_one("#confirm-token-error", Static).update("請輸入一次性 confirm_token。")
+            return
+        self.query_one("#btn-confirm-token-submit", Button).disabled = True
+        self.query_one("#confirm-token-error", Static).update("")
+        self._execute_confirm(token)
+
+    @on(Input.Submitted, "#confirm-token-input")
+    def _on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._submit()
+
+    @on(Button.Pressed, "#btn-confirm-token-submit")
+    def _on_submit_pressed(self) -> None:
+        self._submit()
+
+    @work(exclusive=True, group="confirm_token")
+    async def _execute_confirm(self, token: str) -> None:
+        try:
+            pub_result = await self._confirm_handler(self._job_id, token)
+        except DaruiError as exc:
+            safe = _scrub_secret_text(exc.message, token)
+            self.query_one("#confirm-token-error", Static).update(f"核可失敗 ({exc.code}): {safe}")
+            self.query_one("#btn-confirm-token-submit", Button).disabled = False
+            return
+        except Exception as exc:
+            safe = _scrub_secret_text(str(exc), token)
+            self.query_one("#confirm-token-error", Static).update(f"核可失敗: {safe}")
+            self.query_one("#btn-confirm-token-submit", Button).disabled = False
+            return
+        self.dismiss(pub_result)
+
+
+class ScheduleConfirmModal(ModalScreen[tuple[str, bool] | None]):
     """Mandatory manual publish time confirmation modal before staging a job to queue."""
 
     BINDINGS = [
@@ -416,6 +558,11 @@ class ScheduleConfirmModal(ModalScreen[str | None]):
                 placeholder="YYYY-MM-DD HH:MM（留空 = 現在 +30 分鐘）",
                 id="schedule-time-input",
             )
+            yield Checkbox(
+                "Dry-Run 模擬模式（不實際發佈、不寫入 publish_history）",
+                value=False,
+                id="schedule-dry-run",
+            )
             yield Static("", id="schedule-confirm-error", markup=False)
             with Horizontal(id="schedule-confirm-actions"):
                 yield Button("確認加入 Queue (Enter)", id="btn-schedule-confirm", variant="primary")
@@ -426,13 +573,14 @@ class ScheduleConfirmModal(ModalScreen[str | None]):
 
     def _submit(self) -> None:
         raw = self.query_one("#schedule-time-input", Input).value
+        dry_run = bool(self.query_one("#schedule-dry-run", Checkbox).value)
         now_utc = _ensure_utc_now(self._now_fn)
         try:
             scheduled_at_utc = parse_utc8_schedule_input(raw, now_utc=now_utc)
         except ValueError as exc:
             self.query_one("#schedule-confirm-error", Static).update(str(exc))
             return
-        self.dismiss(scheduled_at_utc)
+        self.dismiss((scheduled_at_utc, dry_run))
 
     @on(Input.Submitted, "#schedule-time-input")
     def _on_schedule_input_submitted(self, _event: Input.Submitted) -> None:
@@ -618,6 +766,7 @@ class DaruiApp(App[None]):
         Binding("i", "show_inbox", "收件匣"),
         Binding("c", "cancel_selected_job", "取消任務", show=False),
         Binding("r", "retry_selected_job", "重試任務", show=False),
+        Binding("a", "approve_selected_job", "核可任務", show=False),
         Binding("question_mark", "show_help", "說明"),
         Binding("escape", "show_inbox", "返回", show=False),
         Binding("ctrl+q", "quit", "離開"),
@@ -639,6 +788,7 @@ class DaruiApp(App[None]):
         storage: TempMediaStorage | None = None,
         search_provider: SearchProvider | None = None,
         stage_callback: StageCallback | None = None,
+        confirm_callback: ConfirmCallback | None = None,
         cdp_health_probe: CdpHealthProbe | None = None,
         selector_probe: SelectorProbe | None = None,
         batches: Sequence[InboxBatch] | None = None,
@@ -678,6 +828,7 @@ class DaruiApp(App[None]):
             storage if storage is not None else LocalMockStorage(self.runtime_dir)
         )
         self._stage_callback = stage_callback
+        self._confirm_callback = confirm_callback
         self._cdp_health_probe = cdp_health_probe
         self._selector_probe = selector_probe
 
@@ -738,6 +889,7 @@ class DaruiApp(App[None]):
             with Vertical(id="view-queue"):
                 yield Static("排程佇列與發布歷史", classes="section-title")
                 with Horizontal(id="queue-toolbar"):
+                    yield Button("核可任務 (A)", id="btn-approve-job", variant="success")
                     yield Button("取消任務 (C)", id="btn-cancel-job", variant="warning")
                     yield Button("人工重試 (R)", id="btn-retry-job", variant="primary")
                     yield Button("重新整理", id="btn-refresh-queue", variant="default")
@@ -1277,30 +1429,80 @@ class DaruiApp(App[None]):
                 schedule_mode=payload.schedule_mode,
                 now_fn=self._now_fn,
             ),
-            lambda confirmed_utc: self._finalize_stage(batch, payload, options, confirmed_utc),
+            lambda confirmed: self._finalize_stage(batch, payload, options, confirmed),
         )
+
+    async def _run_confirm_job(self, job_id: str, confirm_token: str) -> PublishResult:
+        if self._confirm_callback is not None:
+            return await self._confirm_callback(job_id, confirm_token)
+
+        graph_client: IgGraphClient | None = None
+        if self.token_path.is_file():
+            try:
+                graph_client = IgGraphClient.from_token_file(self.token_path)
+            except DaruiError as exc:
+                logger.warning(
+                    "Unable to load IG token for confirm_job (%s): %s",
+                    exc.code,
+                    _scrub_secret_text(exc.message, confirm_token),
+                )
+
+        return await confirm_job(
+            job_id,
+            confirm_token,
+            db_path=self.db_path,
+            storage=self._storage,
+            graph_client=graph_client,
+            allow_cdp_fallback=self.allow_cdp_fallback,
+            runtime_root=self.runtime_dir,
+            inbox_root=self.inbox_dir if self.inbox_dir.is_dir() else None,
+            templates_dir=self.templates_dir,
+            now=self._now_fn() if self._now_fn else None,
+        )
+
+    def _on_stage_result_dismissed(self, pub_result: PublishResult | None) -> None:
+        if pub_result is None:
+            return
+        if pub_result.status in ("SCHEDULED", "SCHEDULED_ON_IG", "DRY_RUN_DONE", "PUBLISHED"):
+            level: Literal["info", "ok", "warning", "error"] = "ok"
+        elif pub_result.status == "PAUSED_AUTH_REQUIRED":
+            level = "warning"
+        else:
+            level = "error"
+        msg = f"任務 {pub_result.job_id} 已核可 → {pub_result.status}"
+        if pub_result.error_code:
+            msg += f" ({pub_result.error_code})"
+        self._set_banner(msg, level=level)
+        self.refresh_queue_view()
 
     def _finalize_stage(
         self,
         batch: InboxBatch,
         payload: PostPayload,
         options: ExecutionOptions,
-        confirmed_schedule_at_utc: str | None,
+        confirmed: tuple[str, bool] | None,
     ) -> None:
-        if confirmed_schedule_at_utc is None:
+        if confirmed is None:
             self._set_banner("已取消加入排程，未寫入任務。", level="info")
             return
 
+        confirmed_schedule_at_utc, dry_run = confirmed
         staged_payload = payload.model_copy(update={"schedule_at": confirmed_schedule_at_utc})
+        staged_options = options.model_copy(update={"dry_run": dry_run})
         self._persist_current_draft()
 
         try:
             if self._stage_callback is not None:
-                result = self._stage_callback(staged_payload, options, batch.fingerprint_sha256, batch.batch_id)
+                result = self._stage_callback(
+                    staged_payload,
+                    staged_options,
+                    batch.fingerprint_sha256,
+                    batch.batch_id,
+                )
             else:
                 result = stage_job(
                     staged_payload,
-                    options,
+                    staged_options,
                     db_path=self.db_path,
                     fingerprint_sha256=batch.fingerprint_sha256,
                     allow_cdp_fallback=self.allow_cdp_fallback,
@@ -1312,11 +1514,19 @@ class DaruiApp(App[None]):
             self._set_banner(f"Stage 失敗 ({exc.code}): {exc.message}", level="error")
             return
 
+        mode_label = " [DRY-RUN]" if dry_run else ""
         self._set_banner(
-            f"已建立核可任務 {result.job_id}（排程 {format_utc8(confirmed_schedule_at_utc)} UTC+8）",
+            f"已建立核可任務 {result.job_id}{mode_label}（排程 {format_utc8(confirmed_schedule_at_utc)} UTC+8）",
             level="ok",
         )
-        self.push_screen(StageResultModal(result, scheduled_at_utc=confirmed_schedule_at_utc))
+        self.push_screen(
+            StageResultModal(
+                result,
+                scheduled_at_utc=confirmed_schedule_at_utc,
+                confirm_handler=self._run_confirm_job,
+            ),
+            self._on_stage_result_dismissed,
+        )
 
     # Queue & History View
     def refresh_queue_view(self) -> None:
@@ -1354,14 +1564,42 @@ class DaruiApp(App[None]):
                 key=f"hist-{entry.id}",
             )
 
-    def _selected_job_id(self) -> str | None:
+    def _selected_job_row(self) -> dict[str, Any] | None:
         jobs_table = self.query_one("#jobs-table", DataTable)
         if not self._jobs_cache:
             return None
         row_idx = jobs_table.cursor_row
         if row_idx is None or not (0 <= row_idx < len(self._jobs_cache)):
             return None
-        return str(self._jobs_cache[row_idx]["job_id"])
+        return self._jobs_cache[row_idx]
+
+    def _selected_job_id(self) -> str | None:
+        row = self._selected_job_row()
+        return str(row["job_id"]) if row is not None else None
+
+    def action_approve_selected_job(self) -> None:
+        if self.query_one("#view-switcher", ContentSwitcher).current != "view-queue":
+            return
+        row = self._selected_job_row()
+        if row is None:
+            self._set_banner("尚未選取任務。", level="warning")
+            return
+        job_id = str(row["job_id"])
+        status = str(row["status"])
+        if status != "PENDING_APPROVAL":
+            self._set_banner(
+                f"任務 {job_id} 狀態為 {status}，僅 PENDING_APPROVAL 任務可核可。",
+                level="warning",
+            )
+            return
+        self.push_screen(
+            ConfirmTokenModal(
+                job_id=job_id,
+                batch_id=str(row["batch_id"]),
+                confirm_handler=self._run_confirm_job,
+            ),
+            self._on_stage_result_dismissed,
+        )
 
     def action_cancel_selected_job(self) -> None:
         if self.query_one("#view-switcher", ContentSwitcher).current != "view-queue":
@@ -1397,6 +1635,10 @@ class DaruiApp(App[None]):
             return
         self._set_banner(f"任務 {res.job_id} 已重設為 PENDING_APPROVAL", level="ok")
         self.refresh_queue_view()
+
+    @on(Button.Pressed, "#btn-approve-job")
+    def _btn_approve_job(self) -> None:
+        self.action_approve_selected_job()
 
     @on(Button.Pressed, "#btn-cancel-job")
     def _btn_cancel_job(self) -> None:

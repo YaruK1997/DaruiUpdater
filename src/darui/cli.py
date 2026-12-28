@@ -21,7 +21,7 @@ from darui.execution.ig_graph_client import (
     IgGraphClient,
     refresh_token,
 )
-from darui.execution.router import DEFAULT_RUNTIME_ROOT
+from darui.execution.router import DEFAULT_RUNTIME_ROOT, confirm_job
 from darui.scheduler.launchd import install_launchd_plists
 from darui.scheduler.service import run_due_jobs
 from darui.storage.db import DEFAULT_DB_PATH, init_db
@@ -51,6 +51,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     p_verify.add_argument("--calendar-path", type=Path, default=DEFAULT_CALENDAR_PATH)
     p_verify.add_argument("--templates-dir", type=Path, default=DEFAULT_TEMPLATES_DIR)
+
+    # confirm
+    p_confirm = subparsers.add_parser(
+        "confirm",
+        help="Consume a one-time confirm_token and dispatch a PENDING_APPROVAL job.",
+    )
+    p_confirm.add_argument("job_id", type=str)
+    p_confirm.add_argument("confirm_token", type=str)
+    p_confirm.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
+    p_confirm.add_argument("--runtime-dir", type=Path, default=DEFAULT_RUNTIME_ROOT)
+    p_confirm.add_argument("--inbox-dir", type=Path, default=None)
+    p_confirm.add_argument("--templates-dir", type=Path, default=DEFAULT_TEMPLATES_DIR)
+    p_confirm.add_argument("--token-path", type=Path, default=DEFAULT_TOKEN_PATH)
+    p_confirm.add_argument("--allow-cdp-fallback", action="store_true")
 
     # worker run-due
     p_worker = subparsers.add_parser("worker", help="Background worker commands.")
@@ -217,6 +231,75 @@ def _scrub_token_file_secrets(message: str, token_path: Path) -> str:
     return safe
 
 
+def _scrub_cli_secrets(
+    message: str,
+    *,
+    token_path: Path | None = None,
+    confirm_token: str | None = None,
+) -> str:
+    safe = _scrub_token_file_secrets(message, token_path) if token_path is not None else redact_secrets(message)
+    if isinstance(confirm_token, str):
+        stripped = confirm_token.strip()
+        if stripped:
+            safe = safe.replace(stripped, "[REDACTED]")
+    return safe
+
+
+def _cmd_confirm(args: argparse.Namespace) -> int:
+    init_db(args.db_path)
+
+    token_path = Path(args.token_path)
+    graph_client: IgGraphClient | None = None
+    if token_path.is_file():
+        try:
+            graph_client = IgGraphClient.from_token_file(token_path)
+        except DaruiError as exc:
+            safe_warn = _scrub_cli_secrets(
+                exc.message,
+                token_path=token_path,
+                confirm_token=args.confirm_token,
+            )
+            sys.stderr.write(f"WARNING: unable to load IG token ({exc.code}): {safe_warn}\n")
+
+    try:
+        result = asyncio.run(
+            confirm_job(
+                args.job_id,
+                args.confirm_token,
+                db_path=args.db_path,
+                graph_client=graph_client,
+                allow_cdp_fallback=args.allow_cdp_fallback,
+                runtime_root=args.runtime_dir,
+                inbox_root=args.inbox_dir,
+                templates_dir=args.templates_dir,
+            )
+        )
+    except DaruiError as exc:
+        safe_msg = _scrub_cli_secrets(
+            exc.message,
+            token_path=token_path,
+            confirm_token=args.confirm_token,
+        )
+        sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
+        return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
+
+    _print_json(
+        {
+            "job_id": result.job_id,
+            "status": result.status,
+            "track_used": result.track_used,
+            "ig_media_id": result.ig_media_id,
+            "ig_permalink": result.ig_permalink,
+            "error_code": result.error_code,
+        }
+    )
+    if result.status == "PAUSED_AUTH_REQUIRED":
+        return 2
+    if result.status in ("SCHEDULED", "SCHEDULED_ON_IG", "DRY_RUN_DONE", "PUBLISHED"):
+        return 0
+    return 1
+
+
 def _cmd_auth_refresh_token(args: argparse.Namespace) -> int:
     try:
         updated = asyncio.run(
@@ -269,6 +352,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_scan(args)
         if args.command == "verify":
             return _cmd_verify(args)
+        if args.command == "confirm":
+            return _cmd_confirm(args)
         if args.command == "worker" and args.worker_command == "run-due":
             return _cmd_worker_run_due(args)
         if args.command == "auth" and args.auth_command == "refresh-token":

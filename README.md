@@ -70,6 +70,7 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | :--- | :--- |
 | `darui scan` | 唯讀掃描 `media_inbox/`（最多 2 層）、讀取脫敏 EXIF、合併欄位並輸出 JSON 報告。 |
 | `darui verify <batch_id>` | 對指定批次執行 `FR-02`（Schema）、`FR-03`（Jinja2 文案）與 `FR-04`（場次日曆與 EXIF 誤差）校驗。 |
+| `darui confirm <job_id> <confirm_token>` | 以 `BEGIN IMMEDIATE` 原子核銷一次性 `confirm_token`，依任務模式轉為 `SCHEDULED` / `DRY_RUN_DONE` / `SCHEDULED_ON_IG` 並輸出 JSON（Exit Code：`0` 成功、`1` 失敗、`2` `PAUSED_AUTH_REQUIRED`；支援 `--db-path` / `--runtime-dir` / `--inbox-dir` / `--templates-dir` / `--token-path` / `--allow-cdp-fallback`）。 |
 | `darui tui` | 啟動 Textual 4 視圖全鍵盤終端機介面。 |
 | `darui worker run-due` | 回收逾時崩潰的 `ig_native` 任務，並以 `BEGIN IMMEDIATE` 原子搶鎖執行到期 `local_queue` 任務（Exit Code 優先序 `2 > 1 > 0`）。 |
 | `darui auth refresh-token [--force]` | 續期 Instagram 長效 Token（預設剩餘效期 `<= 30` 天才續期，原子寫入並維持 `0o600`）。 |
@@ -86,9 +87,9 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | :--- | :--- |
 | **Inbox & Drafts（主畫面）** | 左欄批次清單（`[x]` 已發、`[!]` 阻擋/缺欄、`[~]` >10 張黃燈）；右欄即時 Pydantic 校驗表單與 300ms Debounce Wiki/Bangumi 建議；底部 Jinja2 即時預覽。 |
 | **`[S]` IG Search Modal** | 複合搜尋 IG Handle，顯示來源標籤（`local_memory` / `official_api` / `cdp_xhr` / `cdp_dom`）與分數；`Enter` 回填無 `@` 之 handle 並可記憶至 `known_handles.local.yaml`。 |
-| **`[Q]` Schedule Queue & History** | 檢視 `schedule_jobs`（含 `SCHEDULED_ON_IG`）與 `publish_history`（含 `repost_seq`），支援取消與人工重試（轉 `PENDING_APPROVAL`）。 |
+| **`[Q]` Schedule Queue & History** | 檢視 `schedule_jobs`（含 `SCHEDULED_ON_IG`）與 `publish_history`（含 `repost_seq`），支援 `[A]` 核可（輸入一次性 token）、`[C]` 取消與 `[R]` 人工重試（轉 `PENDING_APPROVAL`）。 |
 | **`[H]` Health & Auth** | 顯示 Token 剩餘天數（絕不顯示 API Token 明文）、L2 Business Discovery 狀態、`TempMediaStorage`、CDP `:9222`、`ig_selectors.yaml` 探測燈號與 `launchd` plist 狀態。 |
-| **`[E]` / `[V]` / `[P]` / `[?]`** | `[E]` 編輯當前批次、`[V]` 手動重跑 `FR-02`–`FR-04` 校驗、`[P]` 校驗通過後 `stage` 產生一次性核可 Token、`[?]` 快捷鍵說明。 |
+| **`[E]` / `[Ctrl+S]` / `[V]` / `[P]` / `[A]` / `[?]`** | `[E]` 編輯當前批次、`[Ctrl+S]` 儲存草稿、`[V]` 手動重跑 `FR-02`–`FR-04` 校驗、`[P]` 開啟排程確認視窗（可勾選 `Dry-Run`）並 `stage` 產生一次性 Token（可選擇「立即核可」或「稍後核可」）、`[A]` Queue 視圖核可選取的 `PENDING_APPROVAL` 任務、`[?]` 快捷鍵說明。 |
 
 > 終端機視窗小於 `80×24` 時會自動顯示最小尺寸保護提示。
 

@@ -208,11 +208,11 @@ Screen {
 }
 
 /* Modals */
-IgSearchModal, StageResultModal, HelpModal, ScheduleConfirmModal {
+IgSearchModal, StageResultModal, HelpModal, ScheduleConfirmModal, ConfirmTokenModal {
     align: center middle;
 }
 
-#ig-search-dialog, #stage-dialog, #help-dialog, #schedule-confirm-dialog {
+#ig-search-dialog, #stage-dialog, #help-dialog, #schedule-confirm-dialog, #confirm-token-dialog {
     width: 72;
     max-width: 92%;
     height: auto;
@@ -234,17 +234,21 @@ IgSearchModal, StageResultModal, HelpModal, ScheduleConfirmModal {
     color: $text-muted;
 }
 
-#ig-search-actions, #stage-actions, #schedule-confirm-actions {
+#ig-search-actions, #stage-actions, #schedule-confirm-actions, #confirm-token-actions {
     layout: horizontal;
     height: 3;
     align: right middle;
 }
 
-#ig-search-actions Button, #stage-actions Button, #schedule-confirm-actions Button {
+#ig-search-actions Button, #stage-actions Button, #schedule-confirm-actions Button, #confirm-token-actions Button {
     margin-left: 1;
 }
 
-#schedule-confirm-error {
+#schedule-dry-run {
+    margin-top: 1;
+}
+
+#schedule-confirm-error, #stage-confirm-error, #confirm-token-error {
     height: auto;
     color: $error-lighten-2;
 }
