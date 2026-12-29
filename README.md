@@ -11,6 +11,23 @@ Cosplay 攝影活動的本機確定性 Instagram 發文工具（CLI + Textual TU
 - **外部選擇器**：所有 Instagram Web DOM selector 集中於 [config/ig_selectors.yaml](file:///Users/yaru/Desktop/side-project/DaruiUpdater/config/ig_selectors.yaml)（支援 EN / ZH-TW / JA）。
 - **安全護欄**：遇登入頁、2FA、停權或 CAPTCHA 立即截圖存至 `.runtime/screenshots/` 並標記 `PAUSED_AUTH_REQUIRED`，絕不繞過驗證。
 
+```text
+  media_inbox/ (唯讀) ──► inbox_scanner + exif_reader (去 GPS)
+                                 │
+                                 ▼
+  CLI / Textual TUI ◄──► schemas (strict) + templates (Sandbox) + verifier
+        │                        │
+        ▼ (人工核可 FR-07)       ▼ (2 層 IG 搜尋 + Bangumi/Wiki)
+  stage_job → confirm_job ──► SQLite .runtime/darui.db (0o600)
+                                 │
+                                 ▼
+  media_prep (sRGB JPEG <= 8 MiB) ──► InstagramBrowserAdapter (headless=true)
+                                        ├─ 成功 → publish_history
+                                        ├─ 驗證 → 截圖存 .runtime/screenshots/
+                                        │          → PAUSED_AUTH_REQUIRED
+                                        └─ finally → 清空 .runtime/prepared/<job_id>/
+```
+
 ---
 
 ## 快速安裝與設定
@@ -81,6 +98,32 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 
 # Stage 4 資訊安全阻擋性閘門（0 Secrets / 0 Critical-High-Medium）
 .venv/bin/python tools/run_stage4.py
+```
+
+目前驗證結果（`v0.6.0`・`auto/dev@8534316`）：
+- 全量測試：**`221 passed`**
+- Stage 4 資安閘門：**`Exit 0`**（0 Secrets / 0 Critical-High-Medium）
+- 舊模組／符號掃描（`src/`）：**`0 殘留`**（淨刪 6,289 行）
+
+---
+
+## 目錄結構
+
+```text
+DaruiUpdater/
+├── config/                    # events_calendar.yaml / ig_selectors.yaml / settings.example.yaml
+├── templates/                 # ig_cosplay_event_v1.yaml (Jinja2 範本)
+├── src/darui/
+│   ├── core/                  # schemas / settings / guards / exif_reader / media_prep / templates / verifier
+│   ├── providers/             # base / composite / external_wiki / ig_funnel (L1 + headless L2)
+│   ├── execution/             # browser_adapter (Playwright) / router
+│   ├── scheduler/             # service (worker run-due) / launchd (worker plist)
+│   ├── storage/               # db / approvals / history / known_handles
+│   ├── tui/                   # app.py / styles.tcss (4 視圖)
+│   ├── cli.py                 # darui CLI 入口
+│   └── health.py              # GET /healthz 探針服務
+├── tests/                     # unit/ 與 integration/
+└── docs/                      # 規格、執行流程、變更紀錄與路線圖
 ```
 
 ---
