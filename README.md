@@ -78,7 +78,7 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | **`[S]` IG Search Modal** | 2 層漏斗搜尋 IG Handle（`local_memory` → Playwright `browser_xhr` / `browser_dom`），`Enter` 回填無 `@` 之 handle 並可記憶至 `known_handles.local.yaml`。 |
 | **`[Q]` Schedule Queue & History** | 檢視 `schedule_jobs` 與 `publish_history`（含 `repost_seq`），支援 `[A]` 核可、`[C]` 取消與 `[R]` 人工重試。 |
 | **`[H]` Health** | 顯示 Playwright 無頭瀏覽器設定檔狀態、`config/ig_selectors.yaml` 探測燈號（含「即時巡檢 Selectors」按鈕）與 `launchd` Worker plist 狀態。 |
-| **`[E]` / `[Ctrl+S]` / `[V]` / `[P]` / `[B]` / `[A]` / `[?]`** | `[E]` 編輯、`[Ctrl+S]` 儲存草稿、`[V]` 手動重跑校驗、`[P]` 單筆排程確認、`[B]` 批量錯開排程試算（逐批預填人工確認）、`[A]` Queue 核可、`[?]` 說明。 |
+| **`[E]` / `[Ctrl+S]` / `[Ctrl+R]` / `[V]` / `[P]` / `[B]` / `[A]` / `[?]`** | `[E]` 編輯、`[Ctrl+S]` 儲存草稿、`[Ctrl+R]`（或 `[F5]`）重新整理當前視圖、`[V]` 手動重跑校驗、`[P]` 單筆排程確認、`[B]` 批量錯開排程試算（逐批預填人工確認）、`[A]` Queue 核可、`[?]` 說明。 |
 
 ---
 

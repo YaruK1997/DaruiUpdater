@@ -15,17 +15,18 @@
 | **`v0.9.0`** | `P3` | 選配 `chrome-devtools-mcp` 改版排錯伴生 & Reels / Threads 無頭自動化評估 | 1–2 天 | `ROADMAP` | 承接原 `local-agent-up v0.10.0` |
 | **`v0.8.0`** | `P2` | Feature：作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
 | **`v0.7.0`** | **`P1`** | **Feature：IG 多帳號隔離與快速切換（`darui account` + TUI 切換 + 排程任務綁定防誤發）** | **0.5–1 天** | **`ROADMAP`** | 支援多帳號獨立 Profile 與任務級防錯 |
-| **`v0.6.2`** | `P1` | 維運穩定度強化：2027 場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | **`COMPLETED`** | `auto/dev`（`CWT75/76/CWTT37/CWTK52/FF48/PF46`、鎖檔自癒、唯讀巡檢、`[B]` 批量排程） |
+| **`v0.6.3`** | **`P0`** | **Hotfix：TUI 新增重新整理快捷鍵（`Ctrl+R` / `F5`）** | **1–2 小時** | **`COMPLETED`** | 重掃 `media_inbox/`、刷新 Queue／Health，避開 `[R]` 重試衝突 |
+| **`v0.6.2`** | `P1` | 維運穩定度強化：2027 場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | **`COMPLETED`** | `main@8480157`（`CWT75/76/CWTT37/CWTK52/FF48/PF46`、鎖檔自癒、唯讀巡檢、`[B]` 批量排程） |
 | **`v0.6.1`** | **`P0`** | **Hotfix：`media_inbox/` 照片目錄最多支援四層目錄** | **2–4 小時** | **`COMPLETED`** | `main@aea0ff8`（`MAX_SCAN_DEPTH = 4`、`224 passed`、實機驗證通過） |
 | **`v0.6.0`** | `P0` | 純 Playwright 無頭瀏覽器重構：移除官方 Graph API 與 R2/S3 暫存，新增 `darui browser login/status` | — | **`COMPLETED`** | `auto/dev@8534316`（淨刪 6,289 行、`221 passed`、Stage 4 `Exit 0`） |
 | **`v0.5.0`** | — | R2 / S3 正式 `TempMediaStorage`、`darui auth init`、`settings.yaml` 嚴格載入 | — | `SUPERSEDED` | 曾於 `e1739d7` 完成，已依無頭瀏覽器決策由 `v0.6.0` 取代 |
 | **`v0.4.0+`** | — | 零本地 LLM 確定性 CLI / Textual 4 視圖 TUI / SQLite 原子核可 | — | **`COMPLETED`** | 基準點 `main@46692b4`（覆蓋率 `94%`、Stage 3B/4 `Exit 0`） |
 
 ```text
-  [v0.6.1 COMPLETED] ─► [v0.6.2 COMPLETED]  ─► [v0.7.0 P1 Feat] ─► [v0.8.0 P2 Feat] ─► [v0.9.0 P3]
-   照片目錄最多 4 層     2027 場次日曆+自癒    IG 多帳號切換       標籤組記憶庫         DevTools 排錯
-   main@aea0ff8         Selector 巡檢+[B]     獨立 Profile        原圖 QuickLook       Reels / Threads
-   224 passed / 實機OK   Exit 0 / Stage 4 OK  任務綁定防誤發      草稿首圖排序         無頭擴充評估
+  [v0.6.2 COMPLETED] ─► [v0.6.3 COMPLETED]  ─► [v0.7.0 P1 Feat] ─► [v0.8.0 P2 Feat] ─► [v0.9.0 P3]
+   2027 場次日曆+自癒    TUI 重新整理快捷鍵   IG 多帳號切換       標籤組記憶庫         DevTools 排錯
+   Selector 巡檢+[B]     Ctrl+R / F5          獨立 Profile        原圖 QuickLook       Reels / Threads
+   main@8480157          避開 [R] 重試衝突    任務綁定防誤發      草稿首圖排序         無頭擴充評估
 ```
 
 ---
@@ -114,6 +115,35 @@
   - `src/darui/cli.py`
   - `src/darui/tui/app.py`
   - 對應單元／整合測試
+
+---
+
+## `[v0.6.3]` Hotfix：TUI 新增重新整理快捷鍵（P0・Completed）
+
+> 目前新增或調整 `media_inbox/` 照片後必須重開 TUI 才能重新掃描；Queue 與 Health 視圖也缺少手動重新整理鍵。本 Hotfix 補齊全域刷新快捷鍵，並避開既有 `[R]` 重試任務鍵位。
+
+```text
+  TUI 按下 Ctrl+R（Footer 顯示）或 F5（隱藏別名，priority=True）
+        │
+        ├─ view-inbox  ─► 重跑 discover_inbox_batches()
+        │                 保留原選取 batch_id（若仍存在）、保留未存表單或載入草稿
+        │                 重新執行校驗／預覽並顯示刷新通知
+        ├─ view-queue  ─► _refresh_queue_view()（重讀 SQLite schedule_jobs / publish_history）
+        └─ view-health ─► _refresh_health_view()（重整 Profile / Selector / launchd 狀態）
+```
+
+- **鍵位設計**：
+  - 綁定 `Ctrl+R`（Footer 顯示、`priority=True`）與 `F5`（隱藏別名、`priority=True`），確保在輸入框內也能觸發。
+  - 避開既有 `r`（`action_retry_selected_job`）衝突。
+- **各視圖刷新行為**：
+  - **`view-inbox`**：重跑 `discover_inbox_batches()`；若原選取 `batch_id` 仍存在則維持選取，保留未存表單或依草稿重載，重新校驗與產生預覽並顯示刷新通知。
+  - **`view-queue`**：呼叫 `_refresh_queue_view()` 重讀 SQLite `schedule_jobs` 與 `publish_history`。
+  - **`view-health`**：呼叫 `_refresh_health_view()` 重整 Profile、Selector 與 `launchd` 狀態。
+  - **`[?]` Help 視圖**：同步補充 `Ctrl+R` / `F5` 快捷鍵說明。
+- **預計觸及檔案**：
+  - `src/darui/tui/app.py`
+  - `tests/integration/test_tui.py`
+  - `README.md`
 
 ---
 
