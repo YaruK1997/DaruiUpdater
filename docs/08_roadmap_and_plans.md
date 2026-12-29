@@ -4,7 +4,7 @@
 >
 > **架構轉向決策（`v0.6.0`）**：取消官方 Instagram Graph API `v22.0` 與 R2/S3 雲端暫存，全面改以 **Playwright Persistent Context 無頭瀏覽器**直接操作 Instagram Web（首次 `darui browser login` 手動有頭登入保存 session，後續全無頭執行）。
 >
-> **跨專案整併備註**：已承接舊版 `local-agent-up` 遺留價值項目（`v0.6.1`、`v0.7.0`、`v0.8.0`），並明確放棄所有本地模型相關項目（`llama.cpp` / Gemma 4 E4B / `gemini_bridge` / `v0.7.5` Thinking 熱切換 / `v0.8.0` 視覺選圖）。
+> **跨專案整併備註**：已承接舊版 `local-agent-up` 遺留價值項目（`v0.6.2`、`v0.8.0`、`v0.9.0`），並明確放棄所有本地模型相關項目（`llama.cpp` / Gemma 4 E4B / `gemini_bridge` / `v0.7.5` Thinking 熱切換 / `v0.8.0` 視覺選圖）。
 
 ---
 
@@ -12,23 +12,25 @@
 
 | 版本 | 優先序 | 規劃主題 | 預估工時 | 狀態 | 備註 / 承接來源 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`v0.8.0`** | `P3` | 選配 `chrome-devtools-mcp` 改版排錯伴生 & Reels / Threads 無頭自動化評估 | 1–2 天 | `ROADMAP` | 承接原 `local-agent-up v0.10.0` |
-| **`v0.7.0`** | `P2` | 作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
-| **`v0.6.1`** | `P1` | 維運穩定度強化：2027 全年場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.7.3`（對齊無頭瀏覽器架構） |
+| **`v0.9.0`** | `P3` | 選配 `chrome-devtools-mcp` 改版排錯伴生 & Reels / Threads 無頭自動化評估 | 1–2 天 | `ROADMAP` | 承接原 `local-agent-up v0.10.0` |
+| **`v0.8.0`** | `P2` | Feature：作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
+| **`v0.7.0`** | **`P1`** | **Feature：IG 多帳號隔離與快速切換（`darui account` + TUI 切換 + 排程任務綁定防誤發）** | **0.5–1 天** | **`ROADMAP`** | 支援多帳號獨立 Profile 與任務級防錯 |
+| **`v0.6.2`** | `P1` | 維運穩定度強化：2027 全年場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.7.3`（對齊無頭瀏覽器架構） |
+| **`v0.6.1`** | **`P0`** | **Hotfix：`media_inbox/` 照片目錄最多支援四層目錄** | **2–4 小時** | **`COMPLETED`** | 遞迴掃描 `MAX_SCAN_DEPTH = 4`、`L1<L2<L3<L4` 繼承 |
 | **`v0.6.0`** | `P0` | 純 Playwright 無頭瀏覽器重構：移除官方 Graph API 與 R2/S3 暫存，新增 `darui browser login/status` | — | **`COMPLETED`** | `auto/dev@8534316`（淨刪 6,289 行、`221 passed`、Stage 4 `Exit 0`） |
 | **`v0.5.0`** | — | R2 / S3 正式 `TempMediaStorage`、`darui auth init`、`settings.yaml` 嚴格載入 | — | `SUPERSEDED` | 曾於 `e1739d7` 完成，已依無頭瀏覽器決策由 `v0.6.0` 取代 |
 | **`v0.4.0+`** | — | 零本地 LLM 確定性 CLI / Textual 4 視圖 TUI / SQLite 原子核可 | — | **`COMPLETED`** | 基準點 `main@46692b4`（覆蓋率 `94%`、Stage 3B/4 `Exit 0`） |
 
 ```text
-  [v0.4.0+ COMPLETED] ──► [v0.5.0 SUPERSEDED] ──► [v0.6.0 COMPLETED] ──► [v0.6.1 P1] ──► [v0.7.0 P2] ──► [v0.8.0 P3]
-   確定性核心/TUI/閘門     R2/S3 + Graph API        Playwright 無頭重構     2027 場次日曆    標籤組記憶庫     DevTools 排錯
-   main@46692b4 (94%)     e1739d7 (已取代)         auto/dev@8534316       鎖檔自癒+巡檢    原圖 QuickLook   Reels / Threads
-                                                   221 passed / Exit 0    批量錯開排程     草稿首圖排序     無頭擴充評估
+  [v0.6.0 COMPLETED] ─► [v0.6.1 COMPLETED]  ─► [v0.6.2 P1] ─► [v0.7.0 P1 Feat] ─► [v0.8.0 P2 Feat] ─► [v0.9.0 P3]
+   Playwright 無頭重構    照片目錄最多 4 層     2027 場次日曆   IG 多帳號切換       標籤組記憶庫         DevTools 排錯
+   auto/dev@8534316      MAX_SCAN_DEPTH = 4   鎖檔自癒+巡檢   獨立 Profile        原圖 QuickLook       Reels / Threads
+   223 passed / Exit 0   逐層繼承 batch_meta   批量錯開排程    任務綁定防誤發      草稿首圖排序         無頭擴充評估
 ```
 
 ---
 
-## `[v0.8.0]` 選配 `chrome-devtools-mcp` 排錯伴生 & 多媒體／平台擴充評估（P3・Roadmap｜預估 1–2 天）
+## `[v0.9.0]` 選配 `chrome-devtools-mcp` 排錯伴生 & 多媒體／平台擴充評估（P3・Roadmap｜預估 1–2 天）
 
 > 承接原 `local-agent-up v0.10.0`。僅於 IG 前端改版排錯或 DOM selector 漂移除錯時按需啟用，**絕不介入日常無頭發佈流程**。
 
@@ -42,7 +44,7 @@
 
 ---
 
-## `[v0.7.0]` 作品／角色標籤組記憶庫與 TUI 原圖預覽／首圖排序（P2・Roadmap｜預估 1–1.5 天）
+## `[v0.8.0]` Feature：作品／角色標籤組記憶庫與 TUI 原圖預覽／首圖排序（P2・Roadmap｜預估 1–1.5 天）
 
 > 承接原 `local-agent-up v0.9.0`。強化 TUI 審稿效率與標籤一致性，**維持 `media_inbox/` 原始照片零異動**。
 
@@ -70,7 +72,52 @@
 
 ---
 
-## `[v0.6.1]` 維運穩定度強化：2027 場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程（P1・Roadmap｜預估 1–1.5 天）
+## `[v0.7.0]` Feature：IG 多帳號隔離與快速切換（P1・Roadmap｜預估 0.5–1 天）
+
+> 透過 Per-Account 獨立 Playwright Persistent Profile 物理隔離多個 Instagram 帳號，切換免重新登出／2FA，並以任務級 `account_alias` 綁定防止排程發錯帳號。
+
+```text
+  .runtime/browser_profiles/
+    ├─ default/  (0o700，自動相容既有 .runtime/browser_profile/)
+    ├─ main_ig/  (0o700，獨立 Cookie / sessionid / Keychain)
+    └─ alt_ig/   (0o700，獨立 Cookie / sessionid / Keychain)
+          ▲
+          │ 切換指標
+  .runtime/active_account.json (0o600 + flock)
+          ▲
+          ├── CLI: darui account list | login | use | status | remove
+          └── TUI: Header [IG: <alias>] + [U] 切換彈窗
+                       │
+                       ▼ (stage_job 寫入並納入 payload_sha256 鎖定)
+  schedule_jobs.account_alias ──► worker run-due 啟動對應 Profile (防發錯帳)
+```
+
+- **Per-Account 獨立 Profile 隔離與無痛遷移**：
+  - 各帳號存放於 `.runtime/browser_profiles/<alias>/`（`0o700`，別名限制 `^[A-Za-z0-9._-]{1,32}$`），免重複登出／2FA。
+  - 既有 `.runtime/browser_profile/` 自動向後相容對應為 `default`。
+- **CLI 帳號管理（`darui account`）**：
+  - 支援 `list`、`login <alias>`、`use <alias>`、`status [--account <alias>] [--live]`、`remove <alias>`（若仍有未完成排程任務則阻擋刪除）。
+  - `confirm` / `worker run-due` 亦支援 `--account <alias>` 覆蓋或篩選。
+- **排程與歷史綁定（防發錯帳號護欄）**：
+  - `schedule_jobs` 與 `publish_history` 新增 `account_alias` 欄位（SQLite 自動遷移）。
+  - `stage_job` 將 `account_alias` 納入 `payload_sha256` 雜湊鎖定；`worker run-due` 強制依任務綁定之 `account_alias` 啟動對應 Profile。
+  - `has_published` 改依 `(fingerprint_sha256, account_alias)` 判斷重發，允許同一組照片分別發佈至不同帳號。
+- **TUI 即時切換與防呆顯示**：
+  - Header 常駐顯示當前帳號 `[IG: <alias>]`，新增帳號切換彈窗（如 `[U]`）。
+  - 於 `[P]` 排程確認視窗、`[Q]` 佇列與 `[H]` 健康視圖清楚標示目標帳號與登入狀態。
+- **預計觸及檔案**：
+  - `src/darui/core/accounts.py`（新）
+  - `src/darui/execution/browser_adapter.py`
+  - `src/darui/execution/router.py`
+  - `src/darui/storage/db.py`
+  - `src/darui/storage/history.py`
+  - `src/darui/cli.py`
+  - `src/darui/tui/app.py`
+  - 對應單元／整合測試
+
+---
+
+## `[v0.6.2]` 維運穩定度強化：2027 場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程（P1・Roadmap｜預估 1–1.5 天）
 
 > 承接原 `local-agent-up v0.7.3`，全面對齊 `v0.6.0` 的 Playwright Persistent Context 無頭架構。
 
@@ -90,6 +137,36 @@
   - `src/darui/cli.py`
   - `src/darui/tui/app.py`
   - 對應單元／整合測試
+
+---
+
+## `[v0.6.1]` Hotfix：`media_inbox/` 照片目錄最多支援四層目錄（P0・Completed）
+
+> 現行 `discover_inbox_batches()` 寫死僅掃描 2 層目錄（Depth 1–2），第 3 層起直接收入 `depth_exceeded_ignored`。本 Hotfix 放寬為 **最多 4 層**（Depth 1–4），符合實務階層式收件整理習慣。
+
+```text
+  media_inbox/
+  └─ L1: 2026/                    (Depth 1：可放共用的 batch_meta.yaml)
+     └─ L2: FF47/                 (Depth 2：逐層繼承覆蓋 L1)
+        └─ L3: Day1/              (Depth 3：逐層繼承覆蓋 L1–L2)
+           └─ L4: CoserA/         (Depth 4：支援掃描成 batch，逐層繼承 L1–L3)
+              ├─ 01.jpg ... 20.jpg
+              └─ L5: extra/       (Depth >= 5：收入 depth_exceeded_ignored)
+```
+
+- **背景與目標**：
+  - 將 `src/darui/core/inbox_scanner.py` 的硬編碼兩層迴圈重構為遞迴掃描，上限由 `2` 提升至 `MAX_SCAN_DEPTH = 4`（第 5 層起才列入 `depth_exceeded_ignored`）。
+- **設計要點**：
+  - **`MAX_SCAN_DEPTH = 4`**：統一控管掃描與 `_collect_depth_exceeded_files()` 的邊界條件。
+  - **`batch_id` 與草稿相容**：維持使用相對 `media_inbox/` 之 POSIX 路徑（如 `2026/FF47/Day1/CoserA`）；草稿檔名仍以 `sha256(batch_id)[:12].json` 計算，避免多層斜線衝突。
+  - **`batch_meta.yaml` 逐層繼承**：依目錄由淺到深合併覆蓋（`L1 < L2 < L3 < L4`），維持 64 KB 上限與 Pydantic `extra="forbid"` 校驗。
+  - **提示萃取與安全護欄**：`extract_query_tokens()` 與日期／活動提示萃取對齊沿途父層與葉層資料夾名稱；維持唯讀、`0o600` 與 symlink 逃逸防護（`_is_inside_root`）。
+- **預計觸及檔案**：
+  - `src/darui/core/inbox_scanner.py`
+  - `tests/unit/test_inbox_scanner.py`
+  - `README.md`
+  - `docs/01_spec.md`
+  - `docs/06_execution_flow.md`
 
 ---
 

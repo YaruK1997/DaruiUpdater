@@ -104,16 +104,16 @@ YAML / API 入口：僅允許 "coser_id" (含 @ 直接報 INVALID_FORMAT) ─┼
 
 ## 2. 功能需求與驗收標準（FR / AC）
 
-### FR-01：收件匣兩層掃描與 GPS 脫敏 EXIF 分析
-- **描述**：唯讀掃描 `media_inbox/` 最多兩層子目錄（`subdir` 與 `grandchild`），忽略隱藏檔（`.` 開頭）與 `batch_meta.yaml`，只收集靜態圖片格式（`.jpg`、`.jpeg`、`.png`、`.webp`、`.heic`，大小寫不敏感）。邊界規則如下：
+### FR-01：收件匣最多四層掃描與 GPS 脫敏 EXIF 分析
+- **描述**：唯讀掃描 `media_inbox/` 最多四層子目錄（`MAX_SCAN_DEPTH = 4`，Depth `1..4`），忽略隱藏檔（`.` 開頭）與 `batch_meta.yaml`，只收集靜態圖片格式（`.jpg`、`.jpeg`、`.png`、`.webp`、`.heic`，大小寫不敏感）。邊界規則如下：
   - `media_inbox/` 根目錄直放之圖檔：略過，計入掃描報告 `root_files_ignored`。
-  - 深度 `>= 3` 層（如 `a/b/c/img.jpg`）：略過，計入 `depth_exceeded_ignored`。
-  - 若 `subdir` 與其下 `grandchild` 同時各含圖檔：各自視為獨立 `InboxBatch`，`batch_id` 為相對 `media_inbox/` 之 POSIX 路徑（例：`乙醚`、`乙醚/1`）。
+  - 深度 `>= 5` 層（如 `a/b/c/d/e/img.jpg`）：略過，計入 `depth_exceeded_ignored`。
+  - 若父層與其下子層同時各含圖檔：各自視為獨立 `InboxBatch`，`batch_id` 為相對 `media_inbox/` 之 POSIX 路徑（例：`乙醚`、`乙醚/1`、`2026/CWT74/Day1/乙醚`）。
   - 傳入影片檔（`.mp4`、`.mov`）：該批次附加阻擋錯誤 `UNSUPPORTED_MEDIA_FORMAT`（`is_blocked = True`）。
-- **欄位合併（4 層優先序）**：`explicit` > `saved_draft` > `batch_meta.yaml`（`grandchild` 對 `subdir` 執行**淺層鍵覆蓋**，即下層鍵存在時完整覆蓋上層值，包含 `list` 型別與顯式 `null`）> 自動推算（EXIF 拍攝日 / 場次日曆 / 預設值）。
+- **欄位合併（多層優先序）**：`explicit` > `saved_draft` > `batch_meta.yaml`（由淺到深 `L1 < L2 < L3 < L4` 執行**淺層鍵覆蓋**，即下層鍵存在時完整覆蓋上層值，包含 `list` 型別與顯式 `null`）> 自動推算（EXIF 拍攝日 / 場次日曆 / 預設值）。
 - **多圖 EXIF 聚合**：讀取每張圖之 `DateTimeOriginal`、寬高、方向（`width > height` → `landscape`、`height > width` → `portrait`、`width == height` → `square`）；`exif_summary.shot_date` 取最早日期（`min`），同時保存 `shot_date_min`、`shot_date_max` 與 `per_file_dates`；僅同時存在 `portrait` 與 `landscape` 時觸發 `carousel_aspect_warning`（`square` 不觸發混用警告）。
 - **關鍵字萃取規則（已併入上方簽名區塊）**：`query_tokens` 僅自資料夾名稱萃取。
-- **輸入 / 函數簽名**：`discover_inbox_batches(inbox_root: Path, *, db_path: Path | None = None, drafts_dir: Path | None = None, calendar_path: Path | None = None, template_id: str = "ig_cosplay_event_v1") -> ScanReport`（未傳 `db_path` 時預設 `already_posted=False`；`media_paths` 依檔名字典序排序並於 `payload_json` 內以相對 `media_inbox/` 之 POSIX 路徑序列化）；欄位合併輔助函式：`merge_batch_fields(subdir_meta: dict | None, grandchild_meta: dict | None, saved_draft: dict | None, explicit: dict | None, auto_fields: dict | None) -> dict[str, Any]`。
+- **輸入 / 函數簽名**：`discover_inbox_batches(inbox_root: Path, *, db_path: Path | None = None, drafts_dir: Path | None = None, calendar_path: Path | None = None, template_id: str = "ig_cosplay_event_v1", max_depth: int = MAX_SCAN_DEPTH) -> ScanReport`（未傳 `db_path` 時預設 `already_posted=False`；`media_paths` 依檔名字典序排序並於 `payload_json` 內以相對 `media_inbox/` 之 POSIX 路徑序列化）；欄位合併輔助函式：`merge_batch_fields(subdir_meta: dict | None, grandchild_meta: dict | None, saved_draft: dict | None, explicit: dict | None, auto_fields: dict | None, *, meta_layers: Sequence[dict | None] | None = None) -> dict[str, Any]`。
 - **輸出型別**：`ScanReport`（含 `batches: list[InboxBatch]`、`empty_batches: list[str]`、`root_files_ignored: list[Path]`、`depth_exceeded_ignored: list[Path]`，見 §4.7）。
 - **關鍵字萃取規則**：僅針對資料夾名稱（不含檔名）依 `_`、`-`、空白切詞，移除日期字串（`YYYY-MM-DD`、`YYYYMMDD`、`YYYY.MM.DD`）、場次代碼（`^[A-Za-z]{1,8}[0-9]{1,4}$`）與天數標記（`Day\d+`、`D\d+`），產生 `query_tokens`。
 - **驗收標準**：

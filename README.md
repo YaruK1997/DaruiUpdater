@@ -55,7 +55,7 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 
 | 指令 | 說明 |
 | :--- | :--- |
-| `darui scan` | 唯讀掃描 `media_inbox/`（最多 2 層）、讀取脫敏 EXIF、合併欄位並輸出 JSON 報告。 |
+| `darui scan` | 唯讀掃描 `media_inbox/`（最多 4 層）、讀取脫敏 EXIF、合併欄位並輸出 JSON 報告。 |
 | `darui verify <batch_id>` | 對指定批次執行 `FR-02`（Schema）、`FR-03`（Jinja2 文案）與 `FR-04`（場次日曆與 EXIF 誤差）校驗。 |
 | `darui browser login` | 開啟有頭瀏覽器手動登入 Instagram，將持久化 session 保存至 `.runtime/browser_profile/`（`0o700`）。 |
 | `darui browser status [--live]` | 檢查瀏覽器設定檔是否存在；加 `--live` 會以無頭模式實測登入態。 |
