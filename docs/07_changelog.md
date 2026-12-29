@@ -1,5 +1,20 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.6.2]` — 2026-12-29
+
+### 新增功能與維運強化 (Ops Hardening)
+- **2027 官方場次日曆補齊 (`config/events_calendar.yaml`)**：
+  - 修正 `FF48` 為官方公告日期（`2027-02-19`–`2027-02-21`），並補齊已公告之 `CWT75`、`CWTK52`、`CWTT37`、`CWT76`、`PF46`。
+- **Playwright Profile 鎖檔自癒 (`browser_adapter.py` / `ig_funnel.py`)**：
+  - 新增 `heal_stale_browser_profile_locks()`：以無 shell 固定參數 `ps -ww -eo pid=,command=` 精確比對專用 `profile_dir`（含 macOS `/private` 正規化，絕不觸碰個人 Chrome）；僅於無存活 PID 時安全清除 `SingletonLock` / `SingletonSocket` / `SingletonCookie`（含損毀 symlink）。
+- **IG UI Selector 唯讀巡檢 (`darui health check-selectors [--live]`)**：
+  - 新增 `InstagramBrowserAdapter.check_selectors_readonly()` 與 CLI 子指令（0 寫入、0 點擊發文；Exit Code `0` 正常、`1` 漂移、`2` 需登入）。
+  - TUI `[H]` Health 視圖新增「即時巡檢 Selectors」按鈕（`#btn-check-selectors-live`）。
+- **TUI 批量錯開排程 (`[B]`)**：
+  - 新增 `StaggeredScheduleModal` 與 `ScheduleConfirmModal` 預填支援：依 `compute_staggered_schedule()` 試算多批時間（優先同 `coser_handle`），逐批彈窗預填時間供人工核可，絕不跳過人工確認。
+
+---
+
 ## `[v0.6.1]` — 2026-12-29（`main@aea0ff8` / `5907c48`）
 
 ### 修復與優化 (Hotfix)

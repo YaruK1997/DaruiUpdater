@@ -59,6 +59,7 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | `darui verify <batch_id>` | 對指定批次執行 `FR-02`（Schema）、`FR-03`（Jinja2 文案）與 `FR-04`（場次日曆與 EXIF 誤差）校驗。 |
 | `darui browser login` | 開啟有頭瀏覽器手動登入 Instagram，將持久化 session 保存至 `.runtime/browser_profile/`（`0o700`）。 |
 | `darui browser status [--live]` | 檢查瀏覽器設定檔是否存在；加 `--live` 會以無頭模式實測登入態。 |
+| `darui health check-selectors [--live]` | 唯讀巡檢 `config/ig_selectors.yaml`（0 寫入、0 點擊發文；Exit Code `0` 正常、`1` 漂移、`2` 需登入）。 |
 | `darui confirm <job_id> <confirm_token> [--headed]` | 原子核銷一次性 `confirm_token`，依任務模式轉為 `SCHEDULED` / `DRY_RUN_DONE` / `SCHEDULED_ON_IG`（Exit Code：`0` 成功、`1` 失敗、`2` `PAUSED_AUTH_REQUIRED`）。 |
 | `darui worker run-due [--headed]` | 回收逾時崩潰的 `ig_native` 任務，並以 `BEGIN IMMEDIATE` 原子搶鎖執行到期 `local_queue` 任務（Exit Code 優先序 `2 > 1 > 0`）。 |
 | `darui tui [--settings PATH]` | 啟動 Textual 4 視圖全鍵盤終端機介面。 |
@@ -76,8 +77,8 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 | **Inbox & Drafts（主畫面）** | 左欄批次清單（`[x]` 已發、`[!]` 阻擋/缺欄、`[~]` >10 張黃燈）；右欄即時 Pydantic 校驗表單與 300ms Debounce Wiki/Bangumi 建議；底部 Jinja2 即時預覽。 |
 | **`[S]` IG Search Modal** | 2 層漏斗搜尋 IG Handle（`local_memory` → Playwright `browser_xhr` / `browser_dom`），`Enter` 回填無 `@` 之 handle 並可記憶至 `known_handles.local.yaml`。 |
 | **`[Q]` Schedule Queue & History** | 檢視 `schedule_jobs` 與 `publish_history`（含 `repost_seq`），支援 `[A]` 核可、`[C]` 取消與 `[R]` 人工重試。 |
-| **`[H]` Health** | 顯示 Playwright 無頭瀏覽器設定檔狀態、`config/ig_selectors.yaml` 探測燈號與 `launchd` Worker plist 狀態。 |
-| **`[E]` / `[Ctrl+S]` / `[V]` / `[P]` / `[A]` / `[?]`** | `[E]` 編輯、`[Ctrl+S]` 儲存草稿、`[V]` 手動重跑校驗、`[P]` 排程確認並 `stage` 產生一次性 Token、`[A]` Queue 核可、`[?]` 說明。 |
+| **`[H]` Health** | 顯示 Playwright 無頭瀏覽器設定檔狀態、`config/ig_selectors.yaml` 探測燈號（含「即時巡檢 Selectors」按鈕）與 `launchd` Worker plist 狀態。 |
+| **`[E]` / `[Ctrl+S]` / `[V]` / `[P]` / `[B]` / `[A]` / `[?]`** | `[E]` 編輯、`[Ctrl+S]` 儲存草稿、`[V]` 手動重跑校驗、`[P]` 單筆排程確認、`[B]` 批量錯開排程試算（逐批預填人工確認）、`[A]` Queue 核可、`[?]` 說明。 |
 
 ---
 
