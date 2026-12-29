@@ -38,7 +38,12 @@ DEFAULT_SELECTORS_PATH = Path("config/ig_selectors.yaml")
 IG_HOME_URL = "https://www.instagram.com/"
 
 _AUTH_URL_MARKERS = ("/accounts/login", "/challenge/", "/two_factor")
-_AUTH_DOM_SELECTORS = ('input[name="verificationCode"]', 'iframe[src*="captcha"]')
+_AUTH_DOM_SELECTORS = (
+    'input[name="verificationCode"]',
+    'iframe[src*="captcha"]',
+    'input[name="username"]',
+    'div[aria-label="Log In"]',
+)
 _TOPSEARCH_URL_RE = re.compile(r"/(?:api/v1/)?web/search/topsearch/")
 _RESERVED_IG_PATHS: frozenset[str] = frozenset(
     {
@@ -249,6 +254,7 @@ class PlaywrightIgBrowserBackend:
         async with factory() as pw:
             context = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(self._profile_dir),
+                channel="chromium",
                 headless=self._headless,
                 viewport={"width": self._viewport_width, "height": self._viewport_height},
             )

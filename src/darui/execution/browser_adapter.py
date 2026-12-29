@@ -147,6 +147,28 @@ def _profile_has_content(profile_dir: Path) -> bool:
         return False
 
 
+async def _has_session_cookie(context: Any) -> bool:
+    """Return True iff ``context`` holds a non-empty Instagram ``sessionid`` cookie."""
+    cookies_fn = getattr(context, "cookies", None)
+    if not callable(cookies_fn):
+        return True
+    try:
+        cookies = await cookies_fn([IG_HOME_URL])
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.debug("Could not inspect browser cookies: %s", exc)
+        return False
+    for cookie in cookies or ():
+        if (
+            isinstance(cookie, dict)
+            and str(cookie.get("name") or "") == "sessionid"
+            and bool(str(cookie.get("value") or "").strip())
+        ):
+            return True
+    return False
+
+
 class InstagramBrowserAdapter:
     """Drives Instagram Web via Playwright persistent context (headless by default)."""
 
@@ -584,6 +606,7 @@ class InstagramBrowserAdapter:
         async with factory() as pw:
             context = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(self._profile_dir),
+                channel="chromium",
                 headless=self._headless,
                 viewport={"width": self._viewport_width, "height": self._viewport_height},
             )
@@ -664,6 +687,7 @@ class InstagramBrowserAdapter:
         async with factory() as pw:
             context = await pw.chromium.launch_persistent_context(
                 user_data_dir=str(self._profile_dir),
+                channel="chromium",
                 headless=False,
                 viewport={"width": self._viewport_width, "height": self._viewport_height},
             )
@@ -678,7 +702,7 @@ class InstagramBrowserAdapter:
                     is_auth_page = await detect_auth_required_page(page)
                     if not is_auth_page:
                         marker = await self._find_first_visible(page, logged_in_selectors)
-                        if marker is not None:
+                        if marker is not None and await _has_session_cookie(context):
                             return BrowserLoginResult(
                                 ok=True,
                                 profile_dir=self._profile_dir,
@@ -694,10 +718,69 @@ class InstagramBrowserAdapter:
             message=f"等待登入逾時（{timeout_seconds} 秒），請重新執行 darui browser login。",
         )
 
+    async def _probe_live_page(
+        self,
+        page: Any,
+        context: Any | None,
+        *,
+        home_url: str,
+        logged_in_selectors: Sequence[str],
+        hydration_timeout_seconds: float,
+        poll_interval_seconds: float,
+    ) -> BrowserSessionHealth:
+        if "instagram.com" not in str(getattr(page, "url", "") or ""):
+            await page.goto(
+                home_url,
+                wait_until="domcontentloaded",
+                timeout=self._action_timeout_ms,
+            )
+
+        deadline = asyncio.get_running_loop().time() + max(0.0, float(hydration_timeout_seconds))
+        interval = max(0.01, float(poll_interval_seconds))
+        while True:
+            if await detect_auth_required_page(page):
+                return BrowserSessionHealth(
+                    ok=False,
+                    profile_exists=True,
+                    logged_in=False,
+                    profile_dir=self._profile_dir,
+                    detail="Session 已失效或需要驗證，請重新執行：darui browser login",
+                )
+            has_cookie = await _has_session_cookie(context) if context is not None else True
+            marker = await self._find_first_visible(page, logged_in_selectors)
+            if marker is not None and has_cookie:
+                return BrowserSessionHealth(
+                    ok=True,
+                    profile_exists=True,
+                    logged_in=True,
+                    profile_dir=self._profile_dir,
+                    detail="無頭瀏覽器登入態有效",
+                )
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                if not has_cookie:
+                    return BrowserSessionHealth(
+                        ok=False,
+                        profile_exists=True,
+                        logged_in=False,
+                        profile_dir=self._profile_dir,
+                        detail="未偵測到 Instagram sessionid Cookie，請重新執行：darui browser login",
+                    )
+                return BrowserSessionHealth(
+                    ok=False,
+                    profile_exists=True,
+                    logged_in=False,
+                    profile_dir=self._profile_dir,
+                    detail="未偵測到登入後導覽元素，請執行：darui browser login",
+                )
+            await asyncio.sleep(min(interval, remaining))
+
     async def check_session_health(
         self,
         *,
         probe_live: bool = False,
+        hydration_timeout_seconds: float = 8.0,
+        poll_interval_seconds: float = 0.5,
     ) -> BrowserSessionHealth:
         """Check whether the persistent browser profile exists and optionally probe IG live."""
         exists = _profile_has_content(self._profile_dir)
@@ -727,74 +810,32 @@ class InstagramBrowserAdapter:
         try:
             if self._page_factory is not None:
                 page = await self._page_factory()
-                if "instagram.com" not in str(getattr(page, "url", "") or ""):
-                    await page.goto(
-                        home_url,
-                        wait_until="domcontentloaded",
-                        timeout=self._action_timeout_ms,
-                    )
-                if await detect_auth_required_page(page):
-                    return BrowserSessionHealth(
-                        ok=False,
-                        profile_exists=True,
-                        logged_in=False,
-                        profile_dir=self._profile_dir,
-                        detail="Session 已失效或需要驗證，請重新執行：darui browser login",
-                    )
-                marker = await self._find_first_visible(page, logged_in_selectors)
-                if marker is not None:
-                    return BrowserSessionHealth(
-                        ok=True,
-                        profile_exists=True,
-                        logged_in=True,
-                        profile_dir=self._profile_dir,
-                        detail="無頭瀏覽器登入態有效",
-                    )
-                return BrowserSessionHealth(
-                    ok=False,
-                    profile_exists=True,
-                    logged_in=False,
-                    profile_dir=self._profile_dir,
-                    detail="未偵測到登入後導覽元素，請執行：darui browser login",
+                return await self._probe_live_page(
+                    page,
+                    None,
+                    home_url=home_url,
+                    logged_in_selectors=logged_in_selectors,
+                    hydration_timeout_seconds=hydration_timeout_seconds,
+                    poll_interval_seconds=poll_interval_seconds,
                 )
 
             factory = self._get_playwright_factory()
             async with factory() as pw:
                 context = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(self._profile_dir),
+                    channel="chromium",
                     headless=self._headless,
                     viewport={"width": self._viewport_width, "height": self._viewport_height},
                 )
                 try:
                     page = context.pages[0] if context.pages else await context.new_page()
-                    await page.goto(
-                        home_url,
-                        wait_until="domcontentloaded",
-                        timeout=self._action_timeout_ms,
-                    )
-                    if await detect_auth_required_page(page):
-                        return BrowserSessionHealth(
-                            ok=False,
-                            profile_exists=True,
-                            logged_in=False,
-                            profile_dir=self._profile_dir,
-                            detail="Session 已失效或需要驗證，請重新執行：darui browser login",
-                        )
-                    marker = await self._find_first_visible(page, logged_in_selectors)
-                    if marker is not None:
-                        return BrowserSessionHealth(
-                            ok=True,
-                            profile_exists=True,
-                            logged_in=True,
-                            profile_dir=self._profile_dir,
-                            detail="無頭瀏覽器登入態有效",
-                        )
-                    return BrowserSessionHealth(
-                        ok=False,
-                        profile_exists=True,
-                        logged_in=False,
-                        profile_dir=self._profile_dir,
-                        detail="未偵測到登入後導覽元素，請執行：darui browser login",
+                    return await self._probe_live_page(
+                        page,
+                        context,
+                        home_url=home_url,
+                        logged_in_selectors=logged_in_selectors,
+                        hydration_timeout_seconds=hydration_timeout_seconds,
+                        poll_interval_seconds=poll_interval_seconds,
                     )
                 finally:
                     await context.close()

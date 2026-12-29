@@ -118,22 +118,41 @@ class _FakePage:
 
 
 class _FakeContext:
-    def __init__(self, page: _FakePage) -> None:
+    def __init__(
+        self,
+        page: _FakePage,
+        cookies: list[dict[str, Any]] | None = None,
+        on_cookies: Any = None,
+    ) -> None:
         self.pages = [page]
         self.closed = False
+        self._cookies = cookies if cookies is not None else [{"name": "sessionid", "value": "sess_ok"}]
+        self._on_cookies = on_cookies
 
     async def new_page(self) -> _FakePage:
         return self.pages[0]
+
+    async def cookies(self, urls: list[str] | None = None) -> list[dict[str, Any]]:
+        if self._on_cookies is not None:
+            return list(self._on_cookies())
+        return list(self._cookies)
 
     async def close(self) -> None:
         self.closed = True
 
 
 class _FakePlaywrightManager:
-    def __init__(self, page: _FakePage, launches: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        page: _FakePage,
+        launches: list[dict[str, Any]],
+        *,
+        cookies: list[dict[str, Any]] | None = None,
+        on_cookies: Any = None,
+    ) -> None:
         self._page = page
         self._launches = launches
-        self.context = _FakeContext(page)
+        self.context = _FakeContext(page, cookies=cookies, on_cookies=on_cookies)
 
     async def __aenter__(self) -> Any:
         return self
@@ -209,6 +228,7 @@ async def test_headless_publish_post_persistent_context_0700(tmp_path: Path) -> 
     assert res.ig_permalink == "https://www.instagram.com/p/DARUI42/"
     assert uploaded == [str(img)]
     assert launches[0]["headless"] is True
+    assert launches[0]["channel"] == "chromium"
     assert launches[0]["user_data_dir"] == str(profile_dir)
     assert stat.S_IMODE(profile_dir.stat().st_mode) == 0o700
 
@@ -292,9 +312,116 @@ async def test_interactive_login_forces_headed_and_check_session_health(tmp_path
     login_res = await adapter.interactive_login(timeout_seconds=10, poll_interval_seconds=0.01)
     assert login_res.ok is True
     assert launches[0]["headless"] is False
+    assert launches[0]["channel"] == "chromium"
 
     # Simulate Chromium saving profile files.
     (profile_dir / "Cookies").write_bytes(b"sqlite")
     health_ok = await adapter.check_session_health(probe_live=True)
     assert health_ok.ok is True
     assert health_ok.logged_in is True
+    assert launches[1]["channel"] == "chromium"
+
+
+@pytest.mark.asyncio
+async def test_interactive_login_waits_for_sessionid_cookie(tmp_path: Path) -> None:
+    """interactive_login waits until Instagram writes a non-empty sessionid cookie."""
+    profile_dir = tmp_path / "profile"
+    launches: list[dict[str, Any]] = []
+    elements = {'svg[aria-label="New post"]': _FakeLocator()}
+    page = _FakePage("https://www.instagram.com/", elements, [])
+    calls = {"n": 0}
+
+    def _dynamic_cookies() -> list[dict[str, Any]]:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return [{"name": "csrftoken", "value": "abc"}]
+        return [{"name": "csrftoken", "value": "abc"}, {"name": "sessionid", "value": "real"}]
+
+    adapter = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        headless=True,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        playwright_factory=lambda: _FakePlaywrightManager(
+            page, launches, on_cookies=_dynamic_cookies
+        ),
+        jitter_fn=_no_jitter,
+    )
+    login_res = await adapter.interactive_login(timeout_seconds=5, poll_interval_seconds=0.01)
+    assert login_res.ok is True
+    assert calls["n"] >= 3
+
+
+@pytest.mark.asyncio
+async def test_check_session_health_hydration_wait_and_root_login_detection(tmp_path: Path) -> None:
+    """check_session_health waits for SPA hydration and detects login form on '/'."""
+    profile_dir = tmp_path / "profile"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "Cookies").write_bytes(b"sqlite")
+
+    # 1) Root '/' displaying div[aria-label="Log In"] immediately reports logged_in=False.
+    login_page = _FakePage(
+        "https://www.instagram.com/",
+        {'div[aria-label="Log In"]': _FakeLocator()},
+        [],
+    )
+    adapter_login = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        playwright_factory=lambda: _FakePlaywrightManager(login_page, [], cookies=[]),
+        jitter_fn=_no_jitter,
+    )
+    res_login = await adapter_login.check_session_health(
+        probe_live=True, hydration_timeout_seconds=0.5, poll_interval_seconds=0.01
+    )
+    assert res_login.ok is False
+    assert res_login.logged_in is False
+
+    # 2) Delayed React hydration: nav marker appears on the 3rd probe.
+    class _DelayedLocator(_FakeLocator):
+        def __init__(self) -> None:
+            super().__init__()
+            self._checks = 0
+
+        async def count(self) -> int:
+            self._checks += 1
+            return 1 if self._checks >= 3 else 0
+
+    delayed_page = _FakePage(
+        "https://www.instagram.com/",
+        {'svg[aria-label="New post"]': _DelayedLocator()},
+        [],
+    )
+    adapter_delayed = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        playwright_factory=lambda: _FakePlaywrightManager(delayed_page, []),
+        jitter_fn=_no_jitter,
+    )
+    res_delayed = await adapter_delayed.check_session_health(
+        probe_live=True, hydration_timeout_seconds=1.0, poll_interval_seconds=0.01
+    )
+    assert res_delayed.ok is True
+    assert res_delayed.logged_in is True
+
+    # 3) Nav marker present but missing sessionid cookie -> reports missing cookie.
+    ok_nav_page = _FakePage(
+        "https://www.instagram.com/",
+        {'svg[aria-label="New post"]': _FakeLocator()},
+        [],
+    )
+    adapter_no_cookie = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        playwright_factory=lambda: _FakePlaywrightManager(ok_nav_page, [], cookies=[]),
+        jitter_fn=_no_jitter,
+    )
+    res_no_cookie = await adapter_no_cookie.check_session_health(
+        probe_live=True, hydration_timeout_seconds=0.05, poll_interval_seconds=0.01
+    )
+    assert res_no_cookie.ok is False
+    assert res_no_cookie.logged_in is False
+    assert "sessionid" in res_no_cookie.detail
