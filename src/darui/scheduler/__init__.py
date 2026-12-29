@@ -1,11 +1,8 @@
 """Scheduler service, macOS launchd plist generation, and job lifecycle helpers (FR-08)."""
 
 from darui.scheduler.launchd import (
-    TOKEN_REFRESH_INTERVAL_SECONDS,
-    TOKEN_REFRESH_LABEL,
     WORKER_INTERVAL_SECONDS,
     WORKER_LABEL,
-    build_token_refresh_plist,
     build_worker_plist,
     install_launchd_plists,
     render_plist_xml,
@@ -29,12 +26,9 @@ __all__ = [
     "ClaimedJob",
     "LEASE_DURATION_SECONDS",
     "RETRY_BACKOFF_SECONDS",
-    "TOKEN_REFRESH_INTERVAL_SECONDS",
-    "TOKEN_REFRESH_LABEL",
     "WORKER_INTERVAL_SECONDS",
     "WORKER_LABEL",
     "WorkerRunReport",
-    "build_token_refresh_plist",
     "build_worker_plist",
     "cancel_job",
     "claim_due_jobs",

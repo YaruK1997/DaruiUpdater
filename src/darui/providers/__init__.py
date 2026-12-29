@@ -22,9 +22,9 @@ from darui.providers.base import (
 from darui.providers.composite import CompositeSearchProvider
 from darui.providers.external_wiki import ExternalWikiProvider, USER_AGENT
 from darui.providers.ig_funnel import (
-    IgCdpSearchBackend,
+    IgBrowserSearchBackend,
     IgFunnelProvider,
-    PlaywrightIgCdpBackend,
+    PlaywrightIgBrowserBackend,
     load_ig_selectors,
     parse_dom_search_entries,
     parse_topsearch_payload,
@@ -34,10 +34,10 @@ __all__ = [
     "CompositeSearchProvider",
     "DEFAULT_CACHE_TTL_SECONDS",
     "ExternalWikiProvider",
-    "IgCdpSearchBackend",
+    "IgBrowserSearchBackend",
     "IgFunnelProvider",
     "MAX_QUERY_LENGTH",
-    "PlaywrightIgCdpBackend",
+    "PlaywrightIgBrowserBackend",
     "SOURCE_TAGS",
     "SearchItem",
     "SearchProvider",

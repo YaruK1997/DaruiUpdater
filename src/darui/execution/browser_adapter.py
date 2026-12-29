@@ -1,9 +1,8 @@
-"""Chrome CDP :9222 Instagram publishing and native-scheduling adapter (FR-07 #5, EC-42).
+"""Playwright persistent headless browser Instagram adapter (publish, native schedule, login).
 
-All Instagram Web DOM selectors are loaded externally from ``config/ig_selectors.yaml``;
-no hardcoded UI selectors live in this module. Login/2FA/CAPTCHA challenges are captured
-to ``.runtime/screenshots/auth_<ts>.png`` and returned as ``PAUSED_AUTH_REQUIRED`` with
-no bypass attempts.
+All Instagram Web DOM selectors are loaded externally from ``config/ig_selectors.yaml``.
+Login/2FA/CAPTCHA challenges are captured to ``.runtime/screenshots/auth_<ts>.png`` and
+returned as ``PAUSED_AUTH_REQUIRED`` with no bypass attempts.
 """
 
 from __future__ import annotations
@@ -11,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import os
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -20,10 +20,10 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from darui.core.guards import DomainGuard, human_jitter, validate_cdp_endpoint
+from darui.core.guards import DomainGuard, human_jitter
 from darui.core.templates import build_mention_segments
 from darui.providers.ig_funnel import (
-    DEFAULT_CDP_ENDPOINT,
+    DEFAULT_BROWSER_PROFILE_DIR,
     DEFAULT_RUNTIME_DIR,
     DEFAULT_SELECTORS_PATH,
     IG_HOME_URL,
@@ -33,26 +33,47 @@ from darui.providers.ig_funnel import (
 
 logger = logging.getLogger(__name__)
 
-CdpStatus = Literal["PUBLISHED", "SCHEDULED_ON_IG", "PAUSED_AUTH_REQUIRED", "FAILED"]
+BrowserStatus = Literal["PUBLISHED", "SCHEDULED_ON_IG", "PAUSED_AUTH_REQUIRED", "FAILED"]
 
 _AT_TOKEN_RE = re.compile(r"@([A-Za-z0-9._]+)")
 _IG_POST_URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:p|reel)/([A-Za-z0-9_-]+)/?")
 _EXTRA_AUTH_URL_MARKERS: tuple[str, ...] = ("/accounts/suspended",)
 _DATE_HINT_KEYWORDS: tuple[str, ...] = ("date", "日期")
 _TIME_HINT_KEYWORDS: tuple[str, ...] = ("time", "時間", "時刻")
+_PROFILE_DIR_MODE = 0o700
 
 
 @dataclass(frozen=True)
-class CdpPublishResult:
-    """Result returned by ``InstagramCdpAdapter`` publish or native-schedule actions."""
+class BrowserPublishResult:
+    """Result returned by ``InstagramBrowserAdapter`` publish or native-schedule actions."""
 
-    status: CdpStatus
+    status: BrowserStatus
     track_used: str
     ig_media_id: str | None = None
     ig_permalink: str | None = None
     error_code: str | None = None
     error_message: str | None = None
     screenshot_path: Path | None = None
+
+
+@dataclass(frozen=True)
+class BrowserLoginResult:
+    """Result returned by ``InstagramBrowserAdapter.interactive_login()``."""
+
+    ok: bool
+    profile_dir: Path
+    message: str
+
+
+@dataclass(frozen=True)
+class BrowserSessionHealth:
+    """Health summary for the persistent Playwright browser profile."""
+
+    ok: bool
+    profile_exists: bool
+    logged_in: bool | None
+    profile_dir: Path
+    detail: str
 
 
 def load_selector_map(selectors_path: Path | str = DEFAULT_SELECTORS_PATH) -> dict[str, list[str]]:
@@ -109,28 +130,51 @@ def _partition_datetime_selectors(selectors: Sequence[str]) -> tuple[list[str], 
     return (date_sels, time_sels)
 
 
-class InstagramCdpAdapter:
-    """Drives Instagram Web over Chrome CDP ``:9222`` using externalized YAML selectors."""
+def _ensure_profile_dir(profile_dir: Path) -> None:
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(profile_dir, _PROFILE_DIR_MODE)
+    except OSError:
+        logger.debug("Could not tighten permissions on profile_dir=%s", profile_dir)
+
+
+def _profile_has_content(profile_dir: Path) -> bool:
+    if not profile_dir.is_dir():
+        return False
+    try:
+        return any(profile_dir.iterdir())
+    except OSError:
+        return False
+
+
+class InstagramBrowserAdapter:
+    """Drives Instagram Web via Playwright persistent context (headless by default)."""
 
     def __init__(
         self,
         *,
-        endpoint: str = DEFAULT_CDP_ENDPOINT,
+        profile_dir: Path | str = DEFAULT_BROWSER_PROFILE_DIR,
+        headless: bool = True,
         selectors_path: Path | str = DEFAULT_SELECTORS_PATH,
         runtime_dir: Path | str = DEFAULT_RUNTIME_DIR,
         timezone_name: str = "Asia/Taipei",
-        action_timeout_ms: int = 5000,
+        action_timeout_ms: int = 15_000,
+        viewport_width: int = 1280,
+        viewport_height: int = 900,
         playwright_factory: Any | None = None,
         page_factory: Callable[[], Awaitable[Any]] | None = None,
         jitter_fn: Callable[[float, float], Awaitable[None]] = human_jitter,
         now_fn: Callable[[], dt.datetime] | None = None,
         domain_guard: DomainGuard | None = None,
     ) -> None:
-        self._endpoint = validate_cdp_endpoint(endpoint)
+        self._profile_dir = Path(profile_dir)
+        self._headless = bool(headless)
         self._selectors_path = Path(selectors_path)
         self._runtime_dir = Path(runtime_dir)
         self._timezone_name = timezone_name
         self._action_timeout_ms = int(action_timeout_ms)
+        self._viewport_width = int(viewport_width)
+        self._viewport_height = int(viewport_height)
         self._playwright_factory = playwright_factory
         self._page_factory = page_factory
         self._jitter = jitter_fn
@@ -138,25 +182,35 @@ class InstagramCdpAdapter:
         self._domain_guard = domain_guard or DomainGuard()
 
     @property
-    def endpoint(self) -> str:
-        """Validated localhost Chrome DevTools Protocol endpoint."""
-        return self._endpoint
+    def profile_dir(self) -> Path:
+        return self._profile_dir
+
+    @property
+    def headless(self) -> bool:
+        return self._headless
 
     def _selectors(self) -> dict[str, list[str]]:
         return load_selector_map(self._selectors_path)
 
-    async def _check_auth_challenge(self, page: Any, *, track: str) -> CdpPublishResult | None:
-        """Detect login, 2FA, suspension, or CAPTCHA challenge without bypassing (EC-42)."""
+    def _get_playwright_factory(self) -> Any:
+        if self._playwright_factory is None:
+            from playwright.async_api import async_playwright
+
+            return async_playwright
+        return self._playwright_factory
+
+    async def _check_auth_challenge(self, page: Any, *, track: str) -> BrowserPublishResult | None:
+        """Detect login, 2FA, suspension, or CAPTCHA challenge without bypassing."""
         current_url = str(getattr(page, "url", "") or "").lower()
         extra_hit = any(marker in current_url for marker in _EXTRA_AUTH_URL_MARKERS)
         if extra_hit or await detect_auth_required_page(page):
             now = self._now_fn() if self._now_fn is not None else None
             shot_path = await capture_auth_screenshot(page, self._runtime_dir, now=now)
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="PAUSED_AUTH_REQUIRED",
                 track_used=track,
                 error_code="PAUSED_AUTH_REQUIRED",
-                error_message="Instagram 要求人工登入、2FA 或 CAPTCHA 驗證，已截圖並暫停執行",
+                error_message="Instagram 要求人工登入、2FA 或 CAPTCHA 驗證，已截圖並暫停執行（請先執行 darui browser login）",
                 screenshot_path=shot_path,
             )
         return None
@@ -178,7 +232,7 @@ class InstagramCdpAdapter:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.debug("CDP selector probe failed (%s): %s", sel, exc)
+                logger.debug("Browser selector probe failed (%s): %s", sel, exc)
         return None
 
     async def _find_matching_option(
@@ -194,7 +248,7 @@ class InstagramCdpAdapter:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.debug("CDP option selector probe failed (%s): %s", sel, exc)
+                logger.debug("Browser option selector probe failed (%s): %s", sel, exc)
                 continue
             for idx in range(count):
                 opt = loc.nth(idx)
@@ -205,7 +259,7 @@ class InstagramCdpAdapter:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logger.debug("CDP option inspect failed (%s[%d]): %s", sel, idx, exc)
+                    logger.debug("Browser option inspect failed (%s[%d]): %s", sel, idx, exc)
                     continue
                 if _option_matches_handle(text, handle):
                     return opt
@@ -264,7 +318,7 @@ class InstagramCdpAdapter:
                 continue
             tag_input = await self._find_first_visible(page, tag_input_selectors)
             if tag_input is None:
-                logger.debug("CDP tag_input not visible; skipping remaining photo tags")
+                logger.debug("Browser tag_input not visible; skipping remaining photo tags")
                 return
             await tag_input.click()
             await page.keyboard.insert_text(handle)
@@ -316,7 +370,7 @@ class InstagramCdpAdapter:
         page: Any,
         selectors: dict[str, list[str]],
         schedule_at: dt.datetime,
-    ) -> CdpPublishResult | None:
+    ) -> BrowserPublishResult | None:
         adv_btn = await self._find_first_visible(page, selectors.get("advanced_settings", ()))
         if adv_btn is not None:
             await adv_btn.click()
@@ -324,7 +378,7 @@ class InstagramCdpAdapter:
 
         toggle = await self._find_first_visible(page, selectors.get("schedule_toggle", ()))
         if toggle is None:
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="FAILED",
                 track_used="ig_native",
                 error_code="IG_NATIVE_UNAVAILABLE",
@@ -364,7 +418,7 @@ class InstagramCdpAdapter:
         photo_tags: Sequence[str],
         schedule_at: dt.datetime | None,
         track: str,
-    ) -> CdpPublishResult:
+    ) -> BrowserPublishResult:
         selectors = self._selectors()
         home_url = self._domain_guard.check(IG_HOME_URL)
 
@@ -378,10 +432,10 @@ class InstagramCdpAdapter:
 
         create_btn = await self._find_first_visible(page, selectors.get("create_button", ()))
         if create_btn is None:
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="FAILED",
                 track_used=track,
-                error_code="CDP_SELECTOR_NOT_FOUND",
+                error_code="BROWSER_SELECTOR_NOT_FOUND",
                 error_message="找不到建立貼文按鈕（create_button）",
             )
         await create_btn.click()
@@ -396,16 +450,15 @@ class InstagramCdpAdapter:
             page, selectors.get("file_input", ()), allow_hidden=True
         )
         if file_input is None:
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="FAILED",
                 track_used=track,
-                error_code="CDP_SELECTOR_NOT_FOUND",
+                error_code="BROWSER_SELECTOR_NOT_FOUND",
                 error_message="找不到檔案上傳欄位（file_input）",
             )
         await file_input.set_input_files([str(p) for p in media_paths])
         await self._jitter(0.6, 1.5)
 
-        # Advance Create wizard steps (crop -> edit -> caption) when Next buttons exist.
         next_selectors = selectors.get("next_button", ())
         for _ in range(2):
             next_btn = await self._find_first_visible(page, next_selectors)
@@ -440,10 +493,10 @@ class InstagramCdpAdapter:
                 page, selectors.get("schedule_button", ())
             )
             if submit_btn is None:
-                return CdpPublishResult(
+                return BrowserPublishResult(
                     status="FAILED",
                     track_used=track,
-                    error_code="CDP_SELECTOR_NOT_FOUND",
+                    error_code="BROWSER_SELECTOR_NOT_FOUND",
                     error_message="找不到排程送出按鈕（schedule_button）",
                 )
             await submit_btn.click()
@@ -458,13 +511,13 @@ class InstagramCdpAdapter:
                 selectors.get("schedule_success_toast", ()),
             )
             if toast is None:
-                return CdpPublishResult(
+                return BrowserPublishResult(
                     status="FAILED",
                     track_used=track,
-                    error_code="CDP_SUBMIT_UNCONFIRMED",
+                    error_code="BROWSER_SUBMIT_UNCONFIRMED",
                     error_message="未偵測到 IG 原生排程成功提示",
                 )
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="SCHEDULED_ON_IG",
                 track_used="ig_native",
                 ig_media_id=None,
@@ -473,10 +526,10 @@ class InstagramCdpAdapter:
 
         share_btn = await self._find_first_visible(page, selectors.get("share_button", ()))
         if share_btn is None:
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="FAILED",
                 track_used=track,
-                error_code="CDP_SELECTOR_NOT_FOUND",
+                error_code="BROWSER_SELECTOR_NOT_FOUND",
                 error_message="找不到發布按鈕（share_button）",
             )
         await share_btn.click()
@@ -488,16 +541,16 @@ class InstagramCdpAdapter:
 
         toast = await self._find_first_visible(page, selectors.get("publish_success_toast", ()))
         if toast is None:
-            return CdpPublishResult(
+            return BrowserPublishResult(
                 status="FAILED",
                 track_used=track,
-                error_code="CDP_SUBMIT_UNCONFIRMED",
+                error_code="BROWSER_SUBMIT_UNCONFIRMED",
                 error_message="未偵測到發布成功提示（publish_success_toast）",
             )
         media_id, permalink = _extract_post_permalink(str(getattr(page, "url", "") or ""))
-        return CdpPublishResult(
+        return BrowserPublishResult(
             status="PUBLISHED",
-            track_used="cdp_fallback",
+            track_used="headless_browser",
             ig_media_id=media_id,
             ig_permalink=permalink,
         )
@@ -512,7 +565,7 @@ class InstagramCdpAdapter:
         photo_tags: Sequence[str],
         schedule_at: dt.datetime | None,
         track: str,
-    ) -> CdpPublishResult:
+    ) -> BrowserPublishResult:
         if self._page_factory is not None:
             page = await self._page_factory()
             return await self._run_with_page(
@@ -526,18 +579,16 @@ class InstagramCdpAdapter:
                 track=track,
             )
 
-        if self._playwright_factory is None:
-            from playwright.async_api import async_playwright
-
-            factory = async_playwright
-        else:
-            factory = self._playwright_factory
-
+        _ensure_profile_dir(self._profile_dir)
+        factory = self._get_playwright_factory()
         async with factory() as pw:
-            browser = await pw.chromium.connect_over_cdp(self._endpoint)
-            context = browser.contexts[0] if browser.contexts else await browser.new_context()
-            page = await context.new_page()
+            context = await pw.chromium.launch_persistent_context(
+                user_data_dir=str(self._profile_dir),
+                headless=self._headless,
+                viewport={"width": self._viewport_width, "height": self._viewport_height},
+            )
             try:
+                page = context.pages[0] if context.pages else await context.new_page()
                 return await self._run_with_page(
                     page,
                     media_paths=media_paths,
@@ -549,7 +600,7 @@ class InstagramCdpAdapter:
                     track=track,
                 )
             finally:
-                await page.close()
+                await context.close()
 
     async def publish_post(
         self,
@@ -559,8 +610,8 @@ class InstagramCdpAdapter:
         mention_mode: Literal["typeahead", "plain"] = "typeahead",
         collaborator: str | None = None,
         photo_tags: Sequence[str] = (),
-    ) -> CdpPublishResult:
-        """Immediately publish a post via Chrome CDP ``:9222`` (``cdp_fallback`` track)."""
+    ) -> BrowserPublishResult:
+        """Immediately publish a post via Playwright headless browser."""
         return await self._execute(
             media_paths=media_paths,
             caption=caption,
@@ -568,7 +619,7 @@ class InstagramCdpAdapter:
             collaborator=collaborator,
             photo_tags=photo_tags,
             schedule_at=None,
-            track="cdp_fallback",
+            track="headless_browser",
         )
 
     async def schedule_native_post(
@@ -580,8 +631,8 @@ class InstagramCdpAdapter:
         mention_mode: Literal["typeahead", "plain"] = "typeahead",
         collaborator: str | None = None,
         photo_tags: Sequence[str] = (),
-    ) -> CdpPublishResult:
-        """Schedule a post natively on Instagram via Chrome CDP ``:9222`` (``ig_native`` track)."""
+    ) -> BrowserPublishResult:
+        """Schedule a post natively on Instagram via Playwright headless browser."""
         return await self._execute(
             media_paths=media_paths,
             caption=caption,
@@ -591,3 +642,167 @@ class InstagramCdpAdapter:
             schedule_at=schedule_at,
             track="ig_native",
         )
+
+    async def interactive_login(
+        self,
+        *,
+        timeout_seconds: int = 300,
+        poll_interval_seconds: float = 2.0,
+    ) -> BrowserLoginResult:
+        """Launch a headed persistent browser so the user can manually log into Instagram."""
+        _ensure_profile_dir(self._profile_dir)
+        home_url = self._domain_guard.check(IG_HOME_URL)
+        selectors = self._selectors()
+        logged_in_selectors = [
+            *selectors.get("create_button", ()),
+            *selectors.get("search_nav", ()),
+        ]
+
+        factory = self._get_playwright_factory()
+        deadline = asyncio.get_running_loop().time() + max(5, int(timeout_seconds))
+
+        async with factory() as pw:
+            context = await pw.chromium.launch_persistent_context(
+                user_data_dir=str(self._profile_dir),
+                headless=False,
+                viewport={"width": self._viewport_width, "height": self._viewport_height},
+            )
+            try:
+                page = context.pages[0] if context.pages else await context.new_page()
+                await page.goto(
+                    home_url,
+                    wait_until="domcontentloaded",
+                    timeout=self._action_timeout_ms,
+                )
+                while asyncio.get_running_loop().time() < deadline:
+                    is_auth_page = await detect_auth_required_page(page)
+                    if not is_auth_page:
+                        marker = await self._find_first_visible(page, logged_in_selectors)
+                        if marker is not None:
+                            return BrowserLoginResult(
+                                ok=True,
+                                profile_dir=self._profile_dir,
+                                message="Instagram 登入成功，已將 session 保存至瀏覽器設定檔。",
+                            )
+                    await asyncio.sleep(poll_interval_seconds)
+            finally:
+                await context.close()
+
+        return BrowserLoginResult(
+            ok=False,
+            profile_dir=self._profile_dir,
+            message=f"等待登入逾時（{timeout_seconds} 秒），請重新執行 darui browser login。",
+        )
+
+    async def check_session_health(
+        self,
+        *,
+        probe_live: bool = False,
+    ) -> BrowserSessionHealth:
+        """Check whether the persistent browser profile exists and optionally probe IG live."""
+        exists = _profile_has_content(self._profile_dir)
+        if not exists:
+            return BrowserSessionHealth(
+                ok=False,
+                profile_exists=False,
+                logged_in=False,
+                profile_dir=self._profile_dir,
+                detail="尚未初始化瀏覽器登入設定檔，請先執行：darui browser login",
+            )
+        if not probe_live:
+            return BrowserSessionHealth(
+                ok=True,
+                profile_exists=True,
+                logged_in=None,
+                profile_dir=self._profile_dir,
+                detail=f"瀏覽器設定檔已存在（{self._profile_dir}）；可加 --live 實測登入態",
+            )
+
+        home_url = self._domain_guard.check(IG_HOME_URL)
+        selectors = self._selectors()
+        logged_in_selectors = [
+            *selectors.get("create_button", ()),
+            *selectors.get("search_nav", ()),
+        ]
+        try:
+            if self._page_factory is not None:
+                page = await self._page_factory()
+                if "instagram.com" not in str(getattr(page, "url", "") or ""):
+                    await page.goto(
+                        home_url,
+                        wait_until="domcontentloaded",
+                        timeout=self._action_timeout_ms,
+                    )
+                if await detect_auth_required_page(page):
+                    return BrowserSessionHealth(
+                        ok=False,
+                        profile_exists=True,
+                        logged_in=False,
+                        profile_dir=self._profile_dir,
+                        detail="Session 已失效或需要驗證，請重新執行：darui browser login",
+                    )
+                marker = await self._find_first_visible(page, logged_in_selectors)
+                if marker is not None:
+                    return BrowserSessionHealth(
+                        ok=True,
+                        profile_exists=True,
+                        logged_in=True,
+                        profile_dir=self._profile_dir,
+                        detail="無頭瀏覽器登入態有效",
+                    )
+                return BrowserSessionHealth(
+                    ok=False,
+                    profile_exists=True,
+                    logged_in=False,
+                    profile_dir=self._profile_dir,
+                    detail="未偵測到登入後導覽元素，請執行：darui browser login",
+                )
+
+            factory = self._get_playwright_factory()
+            async with factory() as pw:
+                context = await pw.chromium.launch_persistent_context(
+                    user_data_dir=str(self._profile_dir),
+                    headless=self._headless,
+                    viewport={"width": self._viewport_width, "height": self._viewport_height},
+                )
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    await page.goto(
+                        home_url,
+                        wait_until="domcontentloaded",
+                        timeout=self._action_timeout_ms,
+                    )
+                    if await detect_auth_required_page(page):
+                        return BrowserSessionHealth(
+                            ok=False,
+                            profile_exists=True,
+                            logged_in=False,
+                            profile_dir=self._profile_dir,
+                            detail="Session 已失效或需要驗證，請重新執行：darui browser login",
+                        )
+                    marker = await self._find_first_visible(page, logged_in_selectors)
+                    if marker is not None:
+                        return BrowserSessionHealth(
+                            ok=True,
+                            profile_exists=True,
+                            logged_in=True,
+                            profile_dir=self._profile_dir,
+                            detail="無頭瀏覽器登入態有效",
+                        )
+                    return BrowserSessionHealth(
+                        ok=False,
+                        profile_exists=True,
+                        logged_in=False,
+                        profile_dir=self._profile_dir,
+                        detail="未偵測到登入後導覽元素，請執行：darui browser login",
+                    )
+                finally:
+                    await context.close()
+        except Exception as exc:
+            return BrowserSessionHealth(
+                ok=False,
+                profile_exists=True,
+                logged_in=False,
+                profile_dir=self._profile_dir,
+                detail=f"無頭瀏覽器探測失敗：{exc}",
+            )

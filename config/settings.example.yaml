@@ -1,5 +1,5 @@
 # Copy to `config/settings.yaml` to override defaults.
-# Loader uses Pydantic `extra="forbid"`; missing file falls back to these defaults.
+# Loader uses Pydantic `extra="forbid", strict=True`; missing file falls back to these defaults.
 paths:
   inbox_dir: "media_inbox"
   runtime_dir: ".runtime"
@@ -8,27 +8,16 @@ paths:
   selectors_path: "config/ig_selectors.yaml"
   templates_dir: "templates"
 search:
-  enable_business_discovery: false
   external_timeout_ms: 5000
   cache_ttl_seconds: 900
   l1_min_score: 0.70
-cdp:
-  endpoint: "http://127.0.0.1:9222"
+browser:
+  headless: true
+  profile_dir: ".runtime/browser_profile"
+  action_timeout_ms: 15000
   search_timeout_ms: 5000
-# Non-secret R2 / S3-compatible temporary media storage configuration.
-# Do NOT put access_key_id / secret_access_key here (extra="forbid" rejects them).
-# Provide credentials via environment variables:
-#   DARUI_S3_ACCESS_KEY_ID
-#   DARUI_S3_SECRET_ACCESS_KEY
-storage:
-  endpoint_url: null
-  bucket: null
-  region: "auto"
-  public_base_url: null
-  presign_ttl_seconds: 900
+  timezone: "Asia/Taipei"
+  viewport_width: 1280
+  viewport_height: 900
 execution:
-  # Supported: "local_mock" (dry-run only) | "r2" | "s3"
-  storage_backend: "local_mock"
-  allow_cdp_fallback: false
-  token_expiring_warn_days: 14
-  token_refresh_threshold_days: 30
+  max_retries: 3

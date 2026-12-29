@@ -21,7 +21,7 @@ from darui.providers import (
     CompositeSearchProvider,
     ExternalWikiProvider,
     IgFunnelProvider,
-    PlaywrightIgCdpBackend,
+    PlaywrightIgBrowserBackend,
     SearchItem,
     SearchProvider,
     SearchResponse,
@@ -126,22 +126,23 @@ class _FakePage:
 class _FakeContext:
     def __init__(self, page: _FakePage) -> None:
         self._page = page
+        self.pages = [page]
+        self.closed = False
 
     async def new_page(self) -> _FakePage:
         return self._page
 
-
-class _FakeBrowser:
-    def __init__(self, page: _FakePage) -> None:
-        self.contexts = [_FakeContext(page)]
+    async def close(self) -> None:
+        self.closed = True
+        await self._page.close()
 
 
 class _FakeChromium:
     def __init__(self, page: _FakePage) -> None:
         self._page = page
 
-    async def connect_over_cdp(self, endpoint: str) -> _FakeBrowser:
-        return _FakeBrowser(self._page)
+    async def launch_persistent_context(self, **kwargs: Any) -> _FakeContext:
+        return _FakeContext(self._page)
 
 
 class _FakePlaywrightCM:
@@ -188,17 +189,15 @@ def test_base_helpers_and_source_tags() -> None:
     """Verify FR-05 source tags, score clamping, query normalization, and dedupe sorting."""
     assert SOURCE_TAGS == {
         "local_memory": "歷史",
-        "official_api": "API",
-        "cdp_xhr": "IG-XHR",
-        "cdp_dom": "IG-DOM",
+        "browser_xhr": "IG-XHR",
+        "browser_dom": "IG-DOM",
         "bangumi": "Bangumi",
         "wiki": "Wiki",
         "moegirl": "Moegirl",
     }
     assert format_search_label("local_memory", "@yite_cos") == "[歷史] @yite_cos"
-    assert format_search_label("official_api", "@demo") == "[API] @demo"
-    assert format_search_label("cdp_xhr", "@demo") == "[IG-XHR] @demo"
-    assert format_search_label("cdp_dom", "@demo") == "[IG-DOM] @demo"
+    assert format_search_label("browser_xhr", "@demo") == "[IG-XHR] @demo"
+    assert format_search_label("browser_dom", "@demo") == "[IG-DOM] @demo"
     assert format_search_label("bangumi", "芙莉蓮") == "[Bangumi] 芙莉蓮"
     assert format_search_label("wiki", "芙莉蓮") == "[Wiki] 芙莉蓮"
     assert format_search_label("moegirl", "芙莉蓮") == "[Moegirl] 芙莉蓮"
@@ -231,20 +230,20 @@ def test_base_helpers_and_source_tags() -> None:
 def test_search_cache_ttl_and_key_format(tmp_path: Path) -> None:
     """Verify SQLite search_cache key formula, TTL=900s hit/expiry, and corrupt JSON handling."""
     db_path = tmp_path / "darui.db"
-    assert read_search_cache(db_path, "ig_handle:cdp_xhr:demo") is None
+    assert read_search_cache(db_path, "ig_handle:browser_xhr:demo") is None
 
-    key = build_cache_key("ig_handle", "cdp_xhr", " Demo_Coser ")
-    assert key == "ig_handle:cdp_xhr:demo_coser"
+    key = build_cache_key("ig_handle", "browser_xhr", " Demo_Coser ")
+    assert key == "ig_handle:browser_xhr:demo_coser"
     base_time = dt.datetime(2026, 12, 25, 12, 0, 0, tzinfo=dt.timezone.utc)
     item = SearchItem(
         value="demo_coser",
         label="[IG-XHR] @demo_coser",
-        source="cdp_xhr",
+        source="browser_xhr",
         score=0.95,
         needs_confirm=True,
         meta={"is_verified": True},
     )
-    write_search_cache(db_path, key, "cdp_xhr", [item], ttl_seconds=900, now=base_time)
+    write_search_cache(db_path, key, "browser_xhr", [item], ttl_seconds=900, now=base_time)
 
     hit = read_search_cache(db_path, key, now=base_time + dt.timedelta(seconds=899))
     assert hit is not None
@@ -258,7 +257,7 @@ def test_search_cache_ttl_and_key_format(tmp_path: Path) -> None:
     try:
         conn.execute(
             "INSERT INTO search_cache (cache_key, source, results_json, expires_at_utc) VALUES (?, ?, ?, ?)",
-            ("bad:key", "cdp_xhr", "not-json", "2099-01-01T00:00:00Z"),
+            ("bad:key", "browser_xhr", "not-json", "2099-01-01T00:00:00Z"),
         )
     finally:
         conn.close()
@@ -362,21 +361,18 @@ async def test_ac17_nfr02_l1_hit_zero_remote_under_50ms(tmp_path: Path) -> None:
         http_calls += 1
         return httpx.Response(500)
 
-    cdp = _MockCdpBackend(SearchResponse(status="ok", items=[]))
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
-        funnel = IgFunnelProvider(
-            store,
-            db_path=tmp_path / "darui.db",
-            http_client=client,
-            cdp_backend=cdp,
-        )
-        start = time.perf_counter()
-        resp = await funnel.search("乙醚", scope="ig_handle", expand_remote=False)
-        elapsed_ms = (time.perf_counter() - start) * 1000.0
+    backend = _MockCdpBackend(SearchResponse(status="ok", items=[]))
+    funnel = IgFunnelProvider(
+        store,
+        db_path=tmp_path / "darui.db",
+        browser_backend=backend,
+    )
+    start = time.perf_counter()
+    resp = await funnel.search("乙醚", scope="ig_handle", expand_remote=False)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
 
     assert resp.status == "ok"
-    assert http_calls == 0
-    assert cdp.calls == []
+    assert backend.calls == []
     assert len(resp.items) == 1
     item = resp.items[0]
     assert item.source == "local_memory"
@@ -388,123 +384,33 @@ async def test_ac17_nfr02_l1_hit_zero_remote_under_50ms(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_ac18_l2_skip_to_l3_and_cache_order(tmp_path: Path) -> None:
-    """AC-18: without fb_graph_token, skip L2 -> call L3 XHR -> persist search_cache (TTL 900s)."""
+async def test_ac18_l2_browser_xhr_and_cache_order(tmp_path: Path) -> None:
+    """L2 calls Playwright headless browser XHR -> persists search_cache (TTL 900s)."""
     db_path = init_db(tmp_path / "darui.db")
     store = KnownHandlesStore(tmp_path / "known_handles.local.yaml")
-    token_path = _write_token_file(tmp_path / "ig_api_token.json", token=None, user_id=None)
 
-    http_calls = 0
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        nonlocal http_calls
-        http_calls += 1
-        return httpx.Response(200, json={})
-
-    cdp_item = SearchItem(
+    browser_item = SearchItem(
         value="demo_coser",
         label="[IG-XHR] @demo_coser",
-        source="cdp_xhr",
+        source="browser_xhr",
         score=0.98,
         needs_confirm=True,
     )
-    cdp = _MockCdpBackend(SearchResponse(status="ok", items=[cdp_item]))
+    backend = _MockCdpBackend(SearchResponse(status="ok", items=[browser_item]))
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
-        funnel = IgFunnelProvider(
-            store,
-            db_path=db_path,
-            token_path=token_path,
-            enable_business_discovery=True,
-            http_client=client,
-            cdp_backend=cdp,
-        )
-        first = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
-        second = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
+    funnel = IgFunnelProvider(
+        store,
+        db_path=db_path,
+        browser_backend=backend,
+    )
+    first = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
+    second = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
 
-    assert http_calls == 0
-    assert cdp.calls == ["demo_coser"]  # second call served from search_cache
+    assert backend.calls == ["demo_coser"]  # second call served from search_cache
     assert first.status == "ok"
-    assert first.items[0].source == "cdp_xhr"
-    assert second.items[0].source == "cdp_xhr"
-    assert read_search_cache(db_path, build_cache_key("ig_handle", "cdp_xhr", "demo_coser")) is not None
-
-
-@pytest.mark.asyncio
-async def test_ac18_l2_business_discovery_bearer_hit_and_degrade(tmp_path: Path) -> None:
-    """AC-18: L2 uses Authorization: Bearer header; hit returns official_api score=1.0; 401 degrades to L3."""
-    db_path = init_db(tmp_path / "darui.db")
-    store = KnownHandlesStore(tmp_path / "known_handles.local.yaml")
-    token_path = _write_token_file(tmp_path / "ig_api_token.json", token="secret-fb-tok", user_id="999")
-    captured_headers: list[str] = []
-    captured_urls: list[str] = []
-
-    def _ok_handler(request: httpx.Request) -> httpx.Response:
-        captured_headers.append(request.headers.get("Authorization", ""))
-        captured_urls.append(str(request.url))
-        return httpx.Response(
-            200,
-            json={
-                "business_discovery": {
-                    "username": "demo_coser",
-                    "name": "Demo Coser",
-                    "followers_count": 12345,
-                }
-            },
-        )
-
-    cdp = _MockCdpBackend(SearchResponse(status="ok", items=[]))
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_ok_handler)) as client:
-        funnel = IgFunnelProvider(
-            store,
-            db_path=db_path,
-            token_path=token_path,
-            enable_business_discovery=True,
-            http_client=client,
-            cdp_backend=cdp,
-        )
-        resp = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
-
-    assert captured_headers == ["Bearer secret-fb-tok"]
-    assert "access_token=" not in captured_urls[0]
-    assert cdp.calls == []
-    assert resp.items[0].source == "official_api"
-    assert resp.items[0].score == 1.0
-    assert resp.items[0].needs_confirm is True
-    assert resp.items[0].label.startswith("[API] ")
-
-    # 401/190 silently degrades to L3 and records official_api in degraded_sources.
-    def _auth_fail(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"error": {"code": 190}})
-
-    dom_item = SearchItem(
-        value="demo_coser",
-        label="[IG-DOM] @demo_coser",
-        source="cdp_dom",
-        score=0.9,
-        needs_confirm=True,
-    )
-    write_search_cache(
-        db_path,
-        build_cache_key("ig_handle", "cdp_dom", "demo_coser"),
-        "cdp_dom",
-        [dom_item],
-    )
-    async with httpx.AsyncClient(transport=httpx.MockTransport(_auth_fail)) as client:
-        funnel_fallback = IgFunnelProvider(
-            store,
-            db_path=db_path,
-            token_path=token_path,
-            enable_business_discovery=True,
-            http_client=client,
-            cdp_backend=_MockCdpBackend(SearchResponse(status="ok", items=[])),
-        )
-        fallback_resp = await funnel_fallback.search(
-            "demo_coser", scope="ig_handle", expand_remote=True
-        )
-
-    assert "official_api" in fallback_resp.degraded_sources
-    assert fallback_resp.items[0].source == "cdp_dom"
+    assert first.items[0].source == "browser_xhr"
+    assert second.items[0].source == "browser_xhr"
+    assert read_search_cache(db_path, build_cache_key("ig_handle", "browser_xhr", "demo_coser")) is not None
 
 
 @pytest.mark.asyncio
@@ -604,7 +510,8 @@ async def test_ac21_ec28_cdp_auth_required_login_and_captcha(tmp_path: Path) -> 
     assert load_ig_selectors(selectors_path)["search_input"]
 
     login_page = _FakePage(url="https://www.instagram.com/accounts/login/")
-    backend_login = PlaywrightIgCdpBackend(
+    backend_login = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         playwright_factory=lambda: _FakePlaywrightCM(login_page),
@@ -621,13 +528,14 @@ async def test_ac21_ec28_cdp_auth_required_login_and_captcha(tmp_path: Path) -> 
         url="https://www.instagram.com/",
         locators={'iframe[src*="captcha"]': _FakeLocator([{"src": "captcha"}])},
     )
-    backend_captcha = PlaywrightIgCdpBackend(
+    backend_captcha = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         playwright_factory=lambda: _FakePlaywrightCM(captcha_page),
     )
     store = KnownHandlesStore(tmp_path / "known_handles.local.yaml")
-    funnel = IgFunnelProvider(store, cdp_backend=backend_captcha)
+    funnel = IgFunnelProvider(store, browser_backend=backend_captcha)
     captcha_resp = await funnel.search("demo_coser", scope="ig_handle", expand_remote=True)
     assert captcha_resp.status == "auth_required"
     assert captcha_resp.screenshot_path is not None
@@ -654,7 +562,8 @@ async def test_ec24_cdp_xhr_primary_and_dom_fallback(tmp_path: Path) -> None:
             },
         ),
     )
-    xhr_backend = PlaywrightIgCdpBackend(
+    xhr_backend = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         timeout_ms=200,
@@ -663,7 +572,7 @@ async def test_ec24_cdp_xhr_primary_and_dom_fallback(tmp_path: Path) -> None:
     xhr_resp = await xhr_backend.search("yite")
     assert xhr_resp.status == "ok"
     assert xhr_resp.degraded_sources == []
-    assert xhr_resp.items[0].source == "cdp_xhr"
+    assert xhr_resp.items[0].source == "browser_xhr"
     assert xhr_resp.items[0].meta["is_verified"] is True
 
     # Malformed XHR -> DOM fallback
@@ -682,7 +591,8 @@ async def test_ec24_cdp_xhr_primary_and_dom_fallback(tmp_path: Path) -> None:
             {"unexpected": True},
         ),
     )
-    dom_backend = PlaywrightIgCdpBackend(
+    dom_backend = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         timeout_ms=200,
@@ -690,9 +600,9 @@ async def test_ec24_cdp_xhr_primary_and_dom_fallback(tmp_path: Path) -> None:
     )
     dom_resp = await dom_backend.search("demo_coser")
     assert dom_resp.status == "ok"
-    assert "cdp_xhr" in dom_resp.degraded_sources
+    assert "browser_xhr" in dom_resp.degraded_sources
     assert len(dom_resp.items) == 1
-    assert dom_resp.items[0].source == "cdp_dom"
+    assert dom_resp.items[0].source == "browser_dom"
     assert dom_resp.items[0].value == "demo_coser"
 
 
@@ -709,7 +619,7 @@ async def test_ec22_ec23_composite_empty_and_truncated(tmp_path: Path) -> None:
 
     ext = ExternalWikiProvider(transport=httpx.MockTransport(_handler))
     cdp = _MockCdpBackend(SearchResponse(status="ok", items=[]))
-    funnel = IgFunnelProvider(store, cdp_backend=cdp)
+    funnel = IgFunnelProvider(store, browser_backend=cdp)
     comp = CompositeSearchProvider(memory_store=store, ig_funnel=funnel, external_wiki=ext)
 
     empty_resp = await comp.search("   ", scope="work")
@@ -838,60 +748,28 @@ async def test_external_wiki_malformed_and_ig_handle_scope(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_ig_funnel_edge_cases(tmp_path: Path) -> None:
-    """Cover empty query, missing CDP backend, CDP exception, bad token JSON, and L2 edge branches."""
+    """Cover empty query, missing backend, exception, CancelledError, and DOM fallback/caching."""
     db_path = init_db(tmp_path / "darui.db")
     store = KnownHandlesStore(tmp_path / "known_handles.local.yaml")
 
-    funnel_no_cdp = IgFunnelProvider(store, db_path=db_path)
-    assert (await funnel_no_cdp.search("   ")).items == []
-    no_cdp_resp = await funnel_no_cdp.search("demo_coser", expand_remote=True)
-    assert "cdp_xhr" in no_cdp_resp.degraded_sources
+    funnel_no_backend = IgFunnelProvider(store, db_path=db_path)
+    assert (await funnel_no_backend.search("   ")).items == []
+    no_backend_resp = await funnel_no_backend.search("demo_coser", expand_remote=True)
+    assert "browser_xhr" in no_backend_resp.degraded_sources
 
-    funnel_boom_cdp = IgFunnelProvider(
+    funnel_boom = IgFunnelProvider(
         store,
         db_path=db_path,
-        cdp_backend=_MockCdpBackend(RuntimeError("cdp disconnected")),
+        browser_backend=_MockCdpBackend(RuntimeError("browser crashed")),
     )
-    boom_resp = await funnel_boom_cdp.search("demo_coser", expand_remote=True)
-    assert "cdp_xhr" in boom_resp.degraded_sources
+    boom_resp = await funnel_boom.search("demo_coser", expand_remote=True)
+    assert "browser_xhr" in boom_resp.degraded_sources
 
-    # Corrupt token JSON -> silently skips L2.
-    bad_token = tmp_path / "bad_token.json"
-    bad_token.write_text("{broken", encoding="utf-8")
-    funnel_bad_tok = IgFunnelProvider(
-        store,
-        db_path=db_path,
-        token_path=bad_token,
-        enable_business_discovery=True,
-        cdp_backend=_MockCdpBackend(SearchResponse(status="ok", items=[])),
-    )
-    assert (await funnel_bad_tok.search("demo_coser", expand_remote=True)).status == "ok"
-
-    # L2 network error, invalid JSON, and error payload all degrade gracefully.
-    tok = _write_token_file(tmp_path / "tok.json", token="tok", user_id="123")
-    for handler in (
-        lambda r: (_ for _ in ()).throw(httpx.ConnectError("down")),
-        lambda r: httpx.Response(200, content=b"not-json"),
-        lambda r: httpx.Response(200, json={"error": {"code": 190}}),
-        lambda r: httpx.Response(200, json={"business_discovery": {"username": ""}}),
-    ):
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            f = IgFunnelProvider(
-                store,
-                db_path=db_path,
-                token_path=tok,
-                enable_business_discovery=True,
-                http_client=client,
-                cdp_backend=_MockCdpBackend(SearchResponse(status="ok", items=[])),
-            )
-            r = await f.search("demo_coser", expand_remote=True)
-            assert "official_api" in r.degraded_sources
-
-    # CancelledError from CDP backend must propagate.
+    # CancelledError from browser backend must propagate.
     funnel_cancel = IgFunnelProvider(
         store,
         db_path=db_path,
-        cdp_backend=_MockCdpBackend(asyncio.CancelledError()),
+        browser_backend=_MockCdpBackend(asyncio.CancelledError()),
     )
     with pytest.raises(asyncio.CancelledError):
         await funnel_cancel.search("demo_coser", expand_remote=True)
@@ -901,7 +779,6 @@ async def test_ig_funnel_edge_cases(tmp_path: Path) -> None:
         "search_input": [],
         "search_result_items": [],
     }
-    # XHR JSON error triggers DOM fallback.
     selectors_path = Path(__file__).resolve().parents[2] / "config" / "ig_selectors.yaml"
     selectors = load_ig_selectors(selectors_path)
     page_err = _FakePage(
@@ -917,14 +794,15 @@ async def test_ig_funnel_edge_cases(tmp_path: Path) -> None:
             raise_json=True,
         ),
     )
-    backend = PlaywrightIgCdpBackend(
+    backend = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         timeout_ms=100,
         playwright_factory=lambda: _FakePlaywrightCM(page_err),
     )
     dom_resp = await backend.search("fallback_user")
-    assert "cdp_xhr" in dom_resp.degraded_sources
+    assert "browser_xhr" in dom_resp.degraded_sources
     assert dom_resp.items[0].value == "fallback_user"
 
     # Auth required after XHR step still captures screenshot.
@@ -932,7 +810,8 @@ async def test_ig_funnel_edge_cases(tmp_path: Path) -> None:
         url="https://www.instagram.com/two_factor",
         locators={},
     )
-    backend_auth = PlaywrightIgCdpBackend(
+    backend_auth = PlaywrightIgBrowserBackend(
+        profile_dir=tmp_path / "profile",
         selectors_path=selectors_path,
         runtime_dir=tmp_path,
         timeout_ms=100,
@@ -955,38 +834,23 @@ async def test_ig_funnel_edge_cases(tmp_path: Path) -> None:
     assert [i.value for i in parsed_ts] == ["alpha_cos"]
     assert parse_dom_search_entries("q", [{"href": "/invalid handle!/", "text": "x"}]) == []
 
-    # L3 returns cdp_dom items -> persisted under cdp_dom cache key.
     dom_only_item = SearchItem(
         value="dom_cached_user",
         label="[IG-DOM] @dom_cached_user",
-        source="cdp_dom",
+        source="browser_dom",
         score=0.92,
         needs_confirm=True,
     )
     funnel_dom_cache = IgFunnelProvider(
         store,
         db_path=db_path,
-        cdp_backend=_MockCdpBackend(
-            SearchResponse(status="ok", items=[dom_only_item], degraded_sources=["cdp_xhr"])
+        browser_backend=_MockCdpBackend(
+            SearchResponse(status="ok", items=[dom_only_item], degraded_sources=["browser_xhr"])
         ),
     )
     dom_cache_resp = await funnel_dom_cache.search("dom_cached_user", expand_remote=True)
-    assert dom_cache_resp.items[0].source == "cdp_dom"
-    assert read_search_cache(db_path, build_cache_key("ig_handle", "cdp_dom", "dom_cached_user")) is not None
-
-    # L2 DomainGuard rejection degrades gracefully.
-    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
-        funnel_guard = IgFunnelProvider(
-            store,
-            db_path=db_path,
-            token_path=tok,
-            enable_business_discovery=True,
-            http_client=client,
-            domain_guard=DomainGuard(allowed_domains=["example.com"]),
-            cdp_backend=_MockCdpBackend(SearchResponse(status="ok", items=[])),
-        )
-        guard_resp = await funnel_guard.search("demo_coser", expand_remote=True)
-        assert "official_api" in guard_resp.degraded_sources
+    assert dom_cache_resp.items[0].source == "browser_dom"
+    assert read_search_cache(db_path, build_cache_key("ig_handle", "browser_dom", "dom_cached_user")) is not None
 
 
 def test_known_handles_extra_edge_branches(tmp_path: Path) -> None:

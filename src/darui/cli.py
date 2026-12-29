@@ -1,11 +1,10 @@
-"""Command-line entry point for DaruiUpdater (FR-08)."""
+"""Command-line entry point for DaruiUpdater (headless browser mode, FR-08)."""
 
 from __future__ import annotations
 
-import asyncio
 import argparse
-import datetime as dt
-import getpass
+import asyncio
+import inspect
 import json
 import sys
 from collections.abc import Sequence
@@ -15,30 +14,14 @@ from typing import Any
 from darui.core.guards import redact_secrets
 from darui.core.inbox_scanner import discover_inbox_batches
 from darui.core.schemas import DaruiError, DaruiValidationError, PostPayload
-from darui.core.settings import DEFAULT_SETTINGS_PATH, build_temp_storage, load_settings
+from darui.core.settings import DEFAULT_SETTINGS_PATH, DaruiSettings, load_settings
 from darui.core.templates import DEFAULT_TEMPLATES_DIR, render_caption
 from darui.core.verifier import DEFAULT_CALENDAR_PATH, verify_post
-from darui.execution.ig_graph_client import (
-    DEFAULT_REFRESH_THRESHOLD_DAYS,
-    DEFAULT_TOKEN_PATH,
-    UTC_FORMAT,
-    IgGraphClient,
-    TokenRecord,
-    refresh_token,
-    save_token_atomic,
-    verify_token,
-)
-from darui.execution.router import DEFAULT_RUNTIME_ROOT, confirm_job
+from darui.execution.browser_adapter import InstagramBrowserAdapter
+from darui.execution.router import confirm_job
 from darui.scheduler.launchd import install_launchd_plists
 from darui.scheduler.service import run_due_jobs
 from darui.storage.db import DEFAULT_DB_PATH, init_db
-from darui.storage.temp_storage import (
-    DEFAULT_ORPHAN_OLDER_THAN_MINUTES,
-    TempMediaStorage,
-    cleanup_orphan_staging_objects,
-)
-
-DEFAULT_AUTH_EXPIRES_IN_DAYS = 60
 
 
 def _print_json(data: dict[str, Any]) -> None:
@@ -48,7 +31,7 @@ def _print_json(data: dict[str, Any]) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="darui",
-        description="Deterministic CLI/TUI tool for cosplay event Instagram posting.",
+        description="Deterministic CLI/TUI tool for cosplay event Instagram posting (Playwright headless).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -78,8 +61,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_confirm.add_argument("--runtime-dir", type=Path, default=None)
     p_confirm.add_argument("--inbox-dir", type=Path, default=None)
     p_confirm.add_argument("--templates-dir", type=Path, default=None)
-    p_confirm.add_argument("--token-path", type=Path, default=None)
-    p_confirm.add_argument("--allow-cdp-fallback", action="store_true", default=None)
+    p_confirm.add_argument("--profile-dir", type=Path, default=None)
+    p_confirm.add_argument("--headed", action="store_true", help="Run browser visibly for debugging.")
 
     # worker run-due
     p_worker = subparsers.add_parser("worker", help="Background worker commands.")
@@ -90,53 +73,33 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run_due.add_argument("--runtime-dir", type=Path, default=None)
     p_run_due.add_argument("--inbox-dir", type=Path, default=None)
     p_run_due.add_argument("--templates-dir", type=Path, default=None)
-    p_run_due.add_argument("--token-path", type=Path, default=None)
-    p_run_due.add_argument("--allow-cdp-fallback", action="store_true", default=None)
+    p_run_due.add_argument("--profile-dir", type=Path, default=None)
+    p_run_due.add_argument("--headed", action="store_true", help="Run browser visibly for debugging.")
     p_run_due.add_argument("--limit", type=int, default=50)
 
-    # storage cleanup-orphans
-    p_storage = subparsers.add_parser("storage", help="Temporary cloud media storage commands.")
-    storage_sub = p_storage.add_subparsers(dest="storage_command", required=True)
-    p_cleanup = storage_sub.add_parser(
-        "cleanup-orphans",
-        help="Delete un-cleaned media_staging_log objects older than the cutoff.",
+    # browser login / status
+    p_browser = subparsers.add_parser("browser", help="Playwright persistent browser session commands.")
+    browser_sub = p_browser.add_subparsers(dest="browser_command", required=True)
+    p_login = browser_sub.add_parser(
+        "login",
+        help="Open a visible browser window to manually log into Instagram and save session.",
     )
-    p_cleanup.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
-    p_cleanup.add_argument("--db-path", type=Path, default=None)
-    p_cleanup.add_argument("--runtime-dir", type=Path, default=None)
-    p_cleanup.add_argument(
-        "--older-than-minutes",
-        type=int,
-        default=DEFAULT_ORPHAN_OLDER_THAN_MINUTES,
-    )
+    p_login.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_login.add_argument("--profile-dir", type=Path, default=None)
+    p_login.add_argument("--timeout-seconds", type=int, default=300)
 
-    # auth init / refresh-token
-    p_auth = subparsers.add_parser("auth", help="Instagram token lifecycle commands.")
-    auth_sub = p_auth.add_subparsers(dest="auth_command", required=True)
-    p_auth_init = auth_sub.add_parser(
-        "init",
-        help="Atomically initialize .runtime/ig_api_token.json (0o600 + flock).",
+    p_status = browser_sub.add_parser(
+        "status",
+        help="Check Playwright browser profile existence and optional live login state.",
     )
-    p_auth_init.add_argument("--ig-user-id", type=str, required=True)
-    p_auth_init.add_argument("--token-stdin", action="store_true")
-    p_auth_init.add_argument("--expires-at-utc", type=str, default=None)
-    p_auth_init.add_argument("--expires-in-days", type=int, default=DEFAULT_AUTH_EXPIRES_IN_DAYS)
-    p_auth_init.add_argument("--verify", action="store_true")
-    p_auth_init.add_argument("--fb-ig-user-id", type=str, default=None)
-    p_auth_init.add_argument("--fb-token-stdin", action="store_true")
-    p_auth_init.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
-    p_auth_init.add_argument("--token-path", type=Path, default=None)
-
-    p_refresh = auth_sub.add_parser("refresh-token", help="Refresh long-lived IG access token.")
-    p_refresh.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
-    p_refresh.add_argument("--force", action="store_true")
-    p_refresh.add_argument("--token-path", type=Path, default=None)
-    p_refresh.add_argument("--threshold-days", type=int, default=None)
+    p_status.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_status.add_argument("--profile-dir", type=Path, default=None)
+    p_status.add_argument("--live", action="store_true", help="Probe instagram.com headlessly.")
 
     # launchd install
     p_launchd = subparsers.add_parser("launchd", help="macOS launchd plist management.")
     launchd_sub = p_launchd.add_subparsers(dest="launchd_command", required=True)
-    p_install = launchd_sub.add_parser("install", help="Install launchd plists into LaunchAgents.")
+    p_install = launchd_sub.add_parser("install", help="Install worker launchd plist into LaunchAgents.")
     p_install.add_argument("--launch-agents-dir", type=Path, default=None)
     p_install.add_argument("--project-root", type=Path, default=None)
     p_install.add_argument("--log-dir", type=Path, default=None)
@@ -151,6 +114,56 @@ def _build_parser() -> argparse.ArgumentParser:
     p_health.add_argument("--port", type=int, default=8080)
 
     return parser
+
+
+def _resolve_runtime_and_db(
+    args: argparse.Namespace,
+    settings: DaruiSettings,
+) -> tuple[Path, Path]:
+    runtime_dir = (
+        Path(args.runtime_dir)
+        if getattr(args, "runtime_dir", None) is not None
+        else Path(settings.paths.runtime_dir)
+    )
+    db_path = (
+        Path(args.db_path)
+        if getattr(args, "db_path", None) is not None
+        else (runtime_dir / "darui.db")
+    )
+    return runtime_dir, db_path
+
+
+def _build_browser_adapter(
+    settings: DaruiSettings,
+    *,
+    runtime_dir: Path,
+    profile_dir: Path | None = None,
+    headed: bool = False,
+) -> InstagramBrowserAdapter:
+    resolved_profile = (
+        Path(profile_dir)
+        if profile_dir is not None
+        else Path(settings.browser.profile_dir)
+    )
+    return InstagramBrowserAdapter(
+        profile_dir=resolved_profile,
+        headless=False if headed else settings.browser.headless,
+        selectors_path=settings.paths.selectors_path,
+        runtime_dir=runtime_dir,
+        timezone_name=settings.browser.timezone,
+        action_timeout_ms=settings.browser.action_timeout_ms,
+        viewport_width=settings.browser.viewport_width,
+        viewport_height=settings.browser.viewport_height,
+    )
+
+
+def _scrub_confirm_token(message: str, confirm_token: str | None) -> str:
+    safe = redact_secrets(message)
+    if isinstance(confirm_token, str):
+        stripped = confirm_token.strip()
+        if stripped:
+            safe = safe.replace(stripped, "[REDACTED]")
+    return safe
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -222,90 +235,26 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if ver.passed else 1
 
 
-def _resolve_runtime_and_db(
-    args: argparse.Namespace,
-    settings_runtime_dir: str,
-) -> tuple[Path, Path]:
-    runtime_dir = (
-        Path(args.runtime_dir)
-        if args.runtime_dir is not None
-        else Path(settings_runtime_dir)
-    )
-    db_path = (
-        Path(args.db_path)
-        if args.db_path is not None
-        else (runtime_dir / "darui.db")
-    )
-    return runtime_dir, db_path
-
-
-def _resolve_token_path(args: argparse.Namespace, settings_runtime_dir: str) -> Path:
-    if args.token_path is not None:
-        return Path(args.token_path)
-    if getattr(args, "runtime_dir", None) is not None:
-        return Path(args.runtime_dir) / "ig_api_token.json"
-    return Path(settings_runtime_dir) / "ig_api_token.json"
-
-
-def _scrub_secret_values(message: str, *secrets: str | None) -> str:
-    safe = redact_secrets(message)
-    for secret in secrets:
-        if isinstance(secret, str):
-            stripped = secret.strip()
-            if stripped:
-                safe = safe.replace(stripped, "[REDACTED]")
-    return safe
-
-
-def _build_storage_or_none(
-    settings_path: Path,
-    *,
-    runtime_dir: Path,
-) -> tuple[Any, TempMediaStorage]:
-    settings = load_settings(settings_path)
-    storage = build_temp_storage(settings, runtime_root=runtime_dir)
-    return settings, storage
-
-
 def _cmd_worker_run_due(args: argparse.Namespace) -> int:
     settings = load_settings(args.settings)
-    runtime_dir, db_path = _resolve_runtime_and_db(args, settings.paths.runtime_dir)
+    runtime_dir, db_path = _resolve_runtime_and_db(args, settings)
     templates_dir = (
         Path(args.templates_dir)
         if args.templates_dir is not None
         else Path(settings.paths.templates_dir)
     )
-    token_path = _resolve_token_path(args, settings.paths.runtime_dir)
-    allow_cdp_fallback = (
-        bool(args.allow_cdp_fallback)
-        if args.allow_cdp_fallback is not None
-        else settings.execution.allow_cdp_fallback
-    )
-
     init_db(db_path)
-
-    storage: TempMediaStorage | None = None
-    if settings.execution.storage_backend != "local_mock":
-        storage = build_temp_storage(settings, runtime_root=runtime_dir)
-
-    graph_client: IgGraphClient | None = None
-    if token_path.is_file():
-        try:
-            graph_client = IgGraphClient.from_token_file(
-                token_path,
-                enable_business_discovery=settings.search.enable_business_discovery,
-            )
-        except DaruiError as exc:
-            sys.stderr.write(
-                f"WARNING: unable to load IG token ({exc.code}): {redact_secrets(exc.message)}\n"
-            )
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=bool(args.headed),
+    )
 
     run_report = asyncio.run(
         run_due_jobs(
             db_path=db_path,
-            storage=storage,
-            graph_client=graph_client,
-            allow_cdp_fallback=allow_cdp_fallback,
+            browser_adapter=adapter,
             runtime_root=runtime_dir,
             inbox_root=args.inbox_dir,
             templates_dir=templates_dir,
@@ -331,79 +280,21 @@ def _cmd_worker_run_due(args: argparse.Namespace) -> int:
     return run_report.exit_code
 
 
-def _scrub_token_file_secrets(message: str, token_path: Path) -> str:
-    safe = redact_secrets(message)
-    if token_path.is_file():
-        try:
-            raw = json.loads(token_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return safe
-        if isinstance(raw, dict):
-            for key in ("access_token", "fb_graph_token"):
-                secret = raw.get(key)
-                if isinstance(secret, str) and secret.strip():
-                    safe = safe.replace(secret.strip(), "[REDACTED]")
-    return safe
-
-
-def _scrub_cli_secrets(
-    message: str,
-    *,
-    token_path: Path | None = None,
-    confirm_token: str | None = None,
-) -> str:
-    safe = _scrub_token_file_secrets(message, token_path) if token_path is not None else redact_secrets(message)
-    if isinstance(confirm_token, str):
-        stripped = confirm_token.strip()
-        if stripped:
-            safe = safe.replace(stripped, "[REDACTED]")
-    return safe
-
-
 def _cmd_confirm(args: argparse.Namespace) -> int:
     settings = load_settings(args.settings)
-    runtime_dir, db_path = _resolve_runtime_and_db(args, settings.paths.runtime_dir)
+    runtime_dir, db_path = _resolve_runtime_and_db(args, settings)
     templates_dir = (
         Path(args.templates_dir)
         if args.templates_dir is not None
         else Path(settings.paths.templates_dir)
     )
-    token_path = _resolve_token_path(args, settings.paths.runtime_dir)
-    allow_cdp_fallback = (
-        bool(args.allow_cdp_fallback)
-        if args.allow_cdp_fallback is not None
-        else settings.execution.allow_cdp_fallback
-    )
-
     init_db(db_path)
-
-    storage: TempMediaStorage | None = None
-    if settings.execution.storage_backend != "local_mock":
-        try:
-            storage = build_temp_storage(settings, runtime_root=runtime_dir)
-        except DaruiError as exc:
-            safe_msg = _scrub_cli_secrets(
-                exc.message,
-                token_path=token_path,
-                confirm_token=args.confirm_token,
-            )
-            sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
-            return 1
-
-    graph_client: IgGraphClient | None = None
-    if token_path.is_file():
-        try:
-            graph_client = IgGraphClient.from_token_file(
-                token_path,
-                enable_business_discovery=settings.search.enable_business_discovery,
-            )
-        except DaruiError as exc:
-            safe_warn = _scrub_cli_secrets(
-                exc.message,
-                token_path=token_path,
-                confirm_token=args.confirm_token,
-            )
-            sys.stderr.write(f"WARNING: unable to load IG token ({exc.code}): {safe_warn}\n")
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=bool(args.headed),
+    )
 
     try:
         result = asyncio.run(
@@ -411,20 +302,14 @@ def _cmd_confirm(args: argparse.Namespace) -> int:
                 args.job_id,
                 args.confirm_token,
                 db_path=db_path,
-                storage=storage,
-                graph_client=graph_client,
-                allow_cdp_fallback=allow_cdp_fallback,
+                browser_adapter=adapter,
                 runtime_root=runtime_dir,
                 inbox_root=args.inbox_dir,
                 templates_dir=templates_dir,
             )
         )
     except DaruiError as exc:
-        safe_msg = _scrub_cli_secrets(
-            exc.message,
-            token_path=token_path,
-            confirm_token=args.confirm_token,
-        )
+        safe_msg = _scrub_confirm_token(exc.message, args.confirm_token)
         sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
         return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
 
@@ -445,177 +330,46 @@ def _cmd_confirm(args: argparse.Namespace) -> int:
     return 1
 
 
-def _cmd_storage_cleanup_orphans(args: argparse.Namespace) -> int:
+def _cmd_browser_login(args: argparse.Namespace) -> int:
     settings = load_settings(args.settings)
-    runtime_dir, db_path = _resolve_runtime_and_db(args, settings.paths.runtime_dir)
-    if not db_path.exists():
-        init_db(db_path)
-    storage = build_temp_storage(settings, runtime_root=runtime_dir)
-    summary = asyncio.run(
-        cleanup_orphan_staging_objects(
-            db_path,
-            storage,
-            older_than_minutes=args.older_than_minutes,
-        )
+    runtime_dir = Path(settings.paths.runtime_dir)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=True,
     )
+    result = asyncio.run(adapter.interactive_login(timeout_seconds=int(args.timeout_seconds)))
     _print_json(
         {
-            "backend": settings.execution.storage_backend,
-            "older_than_minutes": args.older_than_minutes,
-            "scanned": summary.scanned,
-            "deleted": summary.deleted,
-            "failed": summary.failed,
-            "errors": summary.errors,
+            "status": "ok" if result.ok else "timeout",
+            "profile_dir": str(result.profile_dir),
+            "message": result.message,
         }
     )
-    return 0 if summary.failed == 0 else 1
+    return 0 if result.ok else 1
 
 
-def _read_secret_input(*, use_stdin: bool, prompt: str) -> str:
-    if use_stdin:
-        return sys.stdin.read().strip()
-    return getpass.getpass(prompt).strip()
-
-
-def _resolve_expires_at_utc(
-    expires_at_utc: str | None,
-    expires_in_days: int,
-) -> str:
-    if expires_at_utc is not None and expires_at_utc.strip():
-        raw = expires_at_utc.strip()
-        normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
-        try:
-            parsed = dt.datetime.fromisoformat(normalized)
-        except ValueError as exc:
-            raise DaruiError(
-                code="TOKEN_INVALID",
-                field="expires_at_utc",
-                message="expires_at_utc 必須為合法 ISO-8601 時間",
-            ) from exc
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=dt.timezone.utc)
-        return parsed.astimezone(dt.timezone.utc).strftime(UTC_FORMAT)
-    if expires_in_days < 1:
-        raise DaruiError(
-            code="TOKEN_INVALID",
-            field="expires_in_days",
-            message="expires_in_days 必須 >= 1",
-        )
-    target = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=expires_in_days)
-    return target.strftime(UTC_FORMAT)
-
-
-def _cmd_auth_init(args: argparse.Namespace) -> int:
+def _cmd_browser_status(args: argparse.Namespace) -> int:
     settings = load_settings(args.settings)
-    token_path = _resolve_token_path(args, settings.paths.runtime_dir)
-
-    raw_token = ""
-    raw_fb_token: str | None = None
-    try:
-        ig_user_id = args.ig_user_id.strip()
-        if not ig_user_id:
-            raise DaruiError(
-                code="TOKEN_INVALID",
-                field="ig_user_id",
-                message="ig_user_id 不可為空",
-            )
-
-        raw_token = _read_secret_input(
-            use_stdin=bool(args.token_stdin),
-            prompt="Enter Instagram long-lived access_token: ",
-        )
-        if not raw_token:
-            raise DaruiError(
-                code="TOKEN_INVALID",
-                field="access_token",
-                message="access_token 不可為空",
-            )
-
-        fb_ig_user_id: str | None = (
-            args.fb_ig_user_id.strip()
-            if isinstance(args.fb_ig_user_id, str) and args.fb_ig_user_id.strip()
-            else None
-        )
-        if args.fb_token_stdin:
-            fb_val = _read_secret_input(
-                use_stdin=True,
-                prompt="",
-            )
-            raw_fb_token = fb_val or None
-            if raw_fb_token and not fb_ig_user_id:
-                raise DaruiError(
-                    code="TOKEN_INVALID",
-                    field="fb_ig_user_id",
-                    message="提供 fb_graph_token 時必須同時指定 --fb-ig-user-id",
-                )
-
-        expires_at_utc = _resolve_expires_at_utc(
-            args.expires_at_utc,
-            int(args.expires_in_days),
-        )
-
-        verified = False
-        verified_username: str | None = None
-        if args.verify:
-            me = asyncio.run(verify_token(raw_token))
-            verified = True
-            verified_username = me.get("username")
-
-        record = TokenRecord(
-            access_token=raw_token,
-            ig_user_id=ig_user_id,
-            expires_at_utc=expires_at_utc,
-            fb_graph_token=raw_fb_token,
-            fb_ig_user_id=fb_ig_user_id,
-        )
-        save_token_atomic(record, token_path)
-    except DaruiError as exc:
-        safe_msg = _scrub_secret_values(exc.message, raw_token, raw_fb_token)
-        sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
-        return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
-
+    runtime_dir = Path(settings.paths.runtime_dir)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=False,
+    )
+    health = asyncio.run(adapter.check_session_health(probe_live=bool(args.live)))
     _print_json(
         {
-            "status": "ok",
-            "token_path": str(token_path),
-            "ig_user_id": record.ig_user_id,
-            "expires_at_utc": record.expires_at_utc,
-            "verified": verified,
-            "verified_username": verified_username,
-            "has_business_discovery": record.has_business_discovery,
+            "ok": health.ok,
+            "profile_exists": health.profile_exists,
+            "logged_in": health.logged_in,
+            "profile_dir": str(health.profile_dir),
+            "detail": health.detail,
         }
     )
-    return 0
-
-
-def _cmd_auth_refresh_token(args: argparse.Namespace) -> int:
-    settings = load_settings(args.settings)
-    token_path = _resolve_token_path(args, settings.paths.runtime_dir)
-    threshold_days = (
-        int(args.threshold_days)
-        if args.threshold_days is not None
-        else settings.execution.token_refresh_threshold_days
-    )
-    try:
-        updated = asyncio.run(
-            refresh_token(
-                token_path=token_path,
-                force=args.force,
-                threshold_days=threshold_days,
-            )
-        )
-    except DaruiError as exc:
-        safe_msg = _scrub_token_file_secrets(exc.message, token_path)
-        sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
-        return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
-    _print_json(
-        {
-            "status": "ok",
-            "ig_user_id": updated.ig_user_id,
-            "expires_at_utc": updated.expires_at_utc,
-        }
-    )
-    return 0
+    return 0 if health.ok else 2
 
 
 def _cmd_launchd_install(args: argparse.Namespace) -> int:
@@ -629,8 +383,6 @@ def _cmd_launchd_install(args: argparse.Namespace) -> int:
 
 
 def _cmd_tui(args: argparse.Namespace) -> int:
-    import inspect
-
     try:
         from darui.tui.app import run_tui  # type: ignore[import-not-found]
     except ImportError as exc:
@@ -660,12 +412,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_confirm(args)
         if args.command == "worker" and args.worker_command == "run-due":
             return _cmd_worker_run_due(args)
-        if args.command == "storage" and args.storage_command == "cleanup-orphans":
-            return _cmd_storage_cleanup_orphans(args)
-        if args.command == "auth" and args.auth_command == "init":
-            return _cmd_auth_init(args)
-        if args.command == "auth" and args.auth_command == "refresh-token":
-            return _cmd_auth_refresh_token(args)
+        if args.command == "browser" and args.browser_command == "login":
+            return _cmd_browser_login(args)
+        if args.command == "browser" and args.browser_command == "status":
+            return _cmd_browser_status(args)
         if args.command == "launchd" and args.launchd_command == "install":
             return _cmd_launchd_install(args)
         if args.command == "tui":
