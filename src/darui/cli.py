@@ -96,6 +96,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--profile-dir", type=Path, default=None)
     p_status.add_argument("--live", action="store_true", help="Probe instagram.com headlessly.")
 
+    # health check-selectors
+    p_health_cmd = subparsers.add_parser("health", help="Read-only health diagnostics.")
+    health_sub = p_health_cmd.add_subparsers(dest="health_command", required=True)
+    p_check_sel = health_sub.add_parser(
+        "check-selectors",
+        help="Read-only audit of config/ig_selectors.yaml (0 writes, 0 clicks).",
+    )
+    p_check_sel.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_check_sel.add_argument("--profile-dir", type=Path, default=None)
+    p_check_sel.add_argument("--live", action="store_true", help="Probe instagram.com headlessly.")
+
     # launchd install
     p_launchd = subparsers.add_parser("launchd", help="macOS launchd plist management.")
     launchd_sub = p_launchd.add_subparsers(dest="launchd_command", required=True)
@@ -372,6 +383,40 @@ def _cmd_browser_status(args: argparse.Namespace) -> int:
     return 0 if health.ok else 2
 
 
+def _cmd_health_check_selectors(args: argparse.Namespace) -> int:
+    settings = load_settings(args.settings)
+    runtime_dir = Path(settings.paths.runtime_dir)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=False,
+    )
+    report = asyncio.run(adapter.check_selectors_readonly(live=bool(args.live)))
+    _print_json(
+        {
+            "ok": report.ok,
+            "mode": report.mode,
+            "auth_required": report.auth_required,
+            "selectors_path": str(report.selectors_path),
+            "detail": report.detail,
+            "probes": [
+                {
+                    "key": p.key,
+                    "status": p.status,
+                    "candidate_count": p.candidate_count,
+                    "matched_selector": p.matched_selector,
+                    "detail": p.detail,
+                }
+                for p in report.probes
+            ],
+        }
+    )
+    if report.auth_required:
+        return 2
+    return 0 if report.ok else 1
+
+
 def _cmd_launchd_install(args: argparse.Namespace) -> int:
     installed = install_launchd_plists(
         launch_agents_dir=args.launch_agents_dir,
@@ -416,6 +461,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_browser_login(args)
         if args.command == "browser" and args.browser_command == "status":
             return _cmd_browser_status(args)
+        if args.command == "health" and args.health_command == "check-selectors":
+            return _cmd_health_check_selectors(args)
         if args.command == "launchd" and args.launchd_command == "install":
             return _cmd_launchd_install(args)
         if args.command == "tui":

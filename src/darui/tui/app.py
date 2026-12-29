@@ -63,11 +63,16 @@ from darui.core.verifier import (
     VerificationReport,
     verify_post,
 )
-from darui.execution.browser_adapter import BrowserSessionHealth, InstagramBrowserAdapter
+from darui.execution.browser_adapter import (
+    BrowserSessionHealth,
+    InstagramBrowserAdapter,
+    SelectorAuditReport,
+)
 from darui.execution.router import (
     DEFAULT_RUNTIME_ROOT,
     PublishResult,
     StageResult,
+    compute_staggered_schedule,
     confirm_job,
     stage_job,
 )
@@ -531,25 +536,36 @@ class ScheduleConfirmModal(ModalScreen[tuple[str, bool] | None]):
         batch_id: str,
         schedule_mode: str,
         now_fn: Callable[[], dt.datetime] | None = None,
+        initial_time_utc8: str = "",
+        initial_dry_run: bool = False,
+        queue_progress: str = "",
     ) -> None:
         super().__init__()
         self._batch_id = batch_id
         self._schedule_mode = schedule_mode
         self._now_fn = now_fn
+        self._initial_time_utc8 = initial_time_utc8
+        self._initial_dry_run = bool(initial_dry_run)
+        self._queue_progress = queue_progress
 
     def compose(self) -> ComposeResult:
         with Vertical(id="schedule-confirm-dialog"):
-            yield Static("確認發佈時間（UTC+8）", classes="section-title")
+            title = (
+                f"確認發佈時間（UTC+8）{self._queue_progress}"
+                if self._queue_progress
+                else "確認發佈時間（UTC+8）"
+            )
+            yield Static(title, classes="section-title")
             yield Static(f"批次：{self._batch_id}  ｜  模式：{self._schedule_mode}", markup=False)
             yield Static("預設空白供手動輸入；留空直接送出將自動帶入目前時間 +30 分鐘。", markup=False)
             yield Input(
-                value="",
+                value=self._initial_time_utc8,
                 placeholder="YYYY-MM-DD HH:MM（留空 = 現在 +30 分鐘）",
                 id="schedule-time-input",
             )
             yield Checkbox(
                 "Dry-Run 模擬模式（不實際發佈、不寫入 publish_history）",
-                value=False,
+                value=self._initial_dry_run,
                 id="schedule-dry-run",
             )
             yield Static("", id="schedule-confirm-error", markup=False)
@@ -583,6 +599,120 @@ class ScheduleConfirmModal(ModalScreen[tuple[str, bool] | None]):
         self._submit()
 
     @on(Button.Pressed, "#btn-schedule-cancel")
+    def _on_cancel_pressed(self) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class StaggeredScheduleModal(ModalScreen[tuple[list[tuple[str, str]], bool] | None]):
+    """Preview staggered schedule assignments and queue per-batch manual confirmation (``[B]``)."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "取消"),
+        Binding("enter", "confirm", "開始逐批確認", priority=False),
+    ]
+
+    def __init__(
+        self,
+        *,
+        batch_ids: Sequence[str],
+        scope_label: str,
+        now_fn: Callable[[], dt.datetime] | None = None,
+    ) -> None:
+        super().__init__()
+        self._batch_ids = sorted(batch_ids)
+        self._scope_label = scope_label
+        self._now_fn = now_fn
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="stagger-dialog"):
+            yield Static("批量錯開排程試算（UTC+8）", classes="section-title")
+            yield Static(
+                f"對象：{self._scope_label}（共 {len(self._batch_ids)} 批，將逐批彈窗人工核可）",
+                markup=False,
+            )
+            yield Static("起始時間（UTC+8，留空 = 現在 +30 分鐘）", markup=False)
+            yield Input(
+                value="",
+                placeholder="YYYY-MM-DD HH:MM",
+                id="stagger-start-input",
+            )
+            yield Static("間隔小時數（正數，例：24）", markup=False)
+            yield Input(
+                value="24",
+                placeholder="24",
+                id="stagger-interval-input",
+            )
+            yield Checkbox(
+                "Dry-Run 模擬模式（不實際發佈、不寫入 publish_history）",
+                value=False,
+                id="stagger-dry-run",
+            )
+            yield Static("", id="stagger-preview", markup=False)
+            yield Static("", id="stagger-error", markup=False)
+            with Horizontal(id="stagger-actions"):
+                yield Button("開始逐批確認 (Enter)", id="btn-stagger-confirm", variant="primary")
+                yield Button("取消 (Esc)", id="btn-stagger-cancel", variant="default")
+
+    def on_mount(self) -> None:
+        self._refresh_preview()
+        self.query_one("#stagger-start-input", Input).focus()
+
+    def _compute_assignments(self) -> list[tuple[str, str]]:
+        raw_start = self.query_one("#stagger-start-input", Input).value
+        raw_interval = self.query_one("#stagger-interval-input", Input).value.strip()
+        now_utc = _ensure_utc_now(self._now_fn)
+        start_utc_str = parse_utc8_schedule_input(raw_start, now_utc=now_utc)
+        try:
+            interval = float(raw_interval)
+        except ValueError as exc:
+            raise ValueError("間隔小時數必須為正數。") from exc
+        assigned = compute_staggered_schedule(
+            self._batch_ids,
+            start_utc_str,
+            interval,
+            schedule_mode="local_queue",
+            now=now_utc,
+        )
+        return [(bid, assigned[bid]) for bid in sorted(assigned.keys())]
+
+    def _refresh_preview(self) -> None:
+        preview = self.query_one("#stagger-preview", Static)
+        err = self.query_one("#stagger-error", Static)
+        try:
+            pairs = self._compute_assignments()
+        except (ValueError, DaruiError) as exc:
+            preview.update("")
+            err.update(str(exc))
+            return
+        err.update("")
+        lines = [f"  • {bid}  →  {format_utc8(ts)} UTC+8" for bid, ts in pairs]
+        preview.update("\n".join(lines))
+
+    @on(Input.Changed, "#stagger-start-input")
+    @on(Input.Changed, "#stagger-interval-input")
+    def _on_inputs_changed(self, _event: Input.Changed) -> None:
+        self._refresh_preview()
+
+    def _submit(self) -> None:
+        try:
+            pairs = self._compute_assignments()
+        except (ValueError, DaruiError) as exc:
+            self.query_one("#stagger-error", Static).update(str(exc))
+            return
+        dry_run = bool(self.query_one("#stagger-dry-run", Checkbox).value)
+        self.dismiss((pairs, dry_run))
+
+    @on(Button.Pressed, "#btn-stagger-confirm")
+    def _on_confirm_pressed(self) -> None:
+        self._submit()
+
+    def action_confirm(self) -> None:
+        self._submit()
+
+    @on(Button.Pressed, "#btn-stagger-cancel")
     def _on_cancel_pressed(self) -> None:
         self.dismiss(None)
 
@@ -750,6 +880,7 @@ class DaruiApp(App[None]):
         Binding("ctrl+s", "save_draft", "儲存草稿", priority=True),
         Binding("v", "revalidate", "校驗"),
         Binding("p", "stage_current", "Stage"),
+        Binding("b", "open_staggered_schedule", "批量排程"),
         Binding("q", "show_queue", "佇列/歷史"),
         Binding("h", "show_health", "健康/憑證"),
         Binding("i", "show_inbox", "收件匣"),
@@ -867,6 +998,8 @@ class DaruiApp(App[None]):
         self._last_report: VerificationReport | None = None
         self._jobs_cache: list[dict[str, Any]] = []
         self._history_cache: list[PublishHistoryEntry] = []
+        self._stagger_queue: list[tuple[str, str, bool]] = []
+        self._stagger_total: int = 0
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
@@ -928,6 +1061,7 @@ class DaruiApp(App[None]):
                 yield Static("系統健康狀態與憑證診斷", classes="section-title")
                 with Horizontal(id="health-toolbar"):
                     yield Button("重新檢查", id="btn-refresh-health", variant="primary")
+                    yield Button("即時巡檢 Selectors", id="btn-check-selectors-live", variant="warning")
                     yield Button("返回收件匣 (I)", id="btn-health-back", variant="default")
                 yield Static("", id="health-browser-section", classes="health-section", markup=False)
                 yield Static("", id="health-selectors-section", classes="health-section", markup=False)
@@ -1469,20 +1603,120 @@ class DaruiApp(App[None]):
             now=self._now_fn() if self._now_fn else None,
         )
 
-    def _on_stage_result_dismissed(self, pub_result: PublishResult | None) -> None:
-        if pub_result is None:
+    def action_open_staggered_schedule(self) -> None:
+        eligible = [b for b in self._batches if not b.is_blocked and not b.already_posted]
+        if len(eligible) < 2:
+            self._set_banner("批量錯開排程至少需要 2 個未阻擋且未發佈的批次。", level="warning")
             return
-        if pub_result.status in ("SCHEDULED", "SCHEDULED_ON_IG", "DRY_RUN_DONE", "PUBLISHED"):
-            level: Literal["info", "ok", "warning", "error"] = "ok"
-        elif pub_result.status == "PAUSED_AUTH_REQUIRED":
-            level = "warning"
-        else:
-            level = "error"
-        msg = f"任務 {pub_result.job_id} 已核可 → {pub_result.status}"
-        if pub_result.error_code:
-            msg += f" ({pub_result.error_code})"
-        self._set_banner(msg, level=level)
-        self.refresh_queue_view()
+
+        current = self.current_batch
+        same_coser: list[InboxBatch] = []
+        scope_label = "所有可排程批次"
+        if current is not None:
+            handle = (
+                self._get_input_value("coser_handle")
+                or str(current.merged_fields.get("coser_handle") or "")
+            ).strip().lower()
+            if handle:
+                same_coser = [
+                    b
+                    for b in eligible
+                    if str(b.merged_fields.get("coser_handle") or "").strip().lower() == handle
+                ]
+                if len(same_coser) >= 2:
+                    eligible = same_coser
+                    scope_label = f"@{handle}"
+
+        self.push_screen(
+            StaggeredScheduleModal(
+                batch_ids=[b.batch_id for b in eligible],
+                scope_label=scope_label,
+                now_fn=self._now_fn,
+            ),
+            self._on_staggered_schedule_confirmed,
+        )
+
+    def _on_staggered_schedule_confirmed(
+        self,
+        result: tuple[list[tuple[str, str]], bool] | None,
+    ) -> None:
+        if result is None:
+            self._set_banner("已取消批量錯開排程。", level="info")
+            return
+        pairs, dry_run = result
+        self._stagger_queue = [(bid, ts, dry_run) for bid, ts in pairs]
+        self._stagger_total = len(self._stagger_queue)
+        self._advance_stagger_queue()
+
+    def _advance_stagger_queue(self) -> None:
+        if not self._stagger_queue:
+            self._stagger_total = 0
+            return
+        bid, sched_utc_str, dry_run = self._stagger_queue.pop(0)
+        done_idx = self._stagger_total - len(self._stagger_queue)
+        target_idx = next(
+            (idx for idx, b in enumerate(self._batches) if b.batch_id == bid),
+            None,
+        )
+        if target_idx is None:
+            self._set_banner(f"批量排程略過找不到的批次：{bid}", level="warning")
+            self._advance_stagger_queue()
+            return
+
+        self._selected_batch_idx = target_idx
+        self._load_batch_into_form(self._batches[target_idx])
+        payload, options, _rendered, _report, blocking = self._validate_current_state(check_disk=True)
+        if blocking or payload is None or options is None:
+            self._stagger_queue.clear()
+            self._stagger_total = 0
+            self._revalidate_current(check_disk=False)
+            self._set_banner(
+                f"批量排程已暫停：批次 {bid} 尚有 {len(blocking)} 項校驗錯誤。",
+                level="error",
+            )
+            return
+
+        batch = self._batches[target_idx]
+        # Format YYYY-MM-DD HH:MM in UTC+8 to pre-fill ScheduleConfirmModal
+        initial_utc8 = format_utc8(sched_utc_str)[:16]
+        self.push_screen(
+            ScheduleConfirmModal(
+                batch_id=batch.batch_id,
+                schedule_mode=payload.schedule_mode,
+                now_fn=self._now_fn,
+                initial_time_utc8=initial_utc8,
+                initial_dry_run=dry_run,
+                queue_progress=f" ({done_idx}/{self._stagger_total})",
+            ),
+            lambda confirmed: self._finalize_stage(
+                batch,
+                payload,
+                options,
+                confirmed,
+                continue_stagger=bool(self._stagger_queue),
+            ),
+        )
+
+    def _on_stage_result_dismissed(
+        self,
+        pub_result: PublishResult | None,
+        *,
+        continue_stagger: bool = False,
+    ) -> None:
+        if pub_result is not None:
+            if pub_result.status in ("SCHEDULED", "SCHEDULED_ON_IG", "DRY_RUN_DONE", "PUBLISHED"):
+                level: Literal["info", "ok", "warning", "error"] = "ok"
+            elif pub_result.status == "PAUSED_AUTH_REQUIRED":
+                level = "warning"
+            else:
+                level = "error"
+            msg = f"任務 {pub_result.job_id} 已核可 → {pub_result.status}"
+            if pub_result.error_code:
+                msg += f" ({pub_result.error_code})"
+            self._set_banner(msg, level=level)
+            self.refresh_queue_view()
+        if continue_stagger and self._stagger_queue:
+            self._advance_stagger_queue()
 
     def _finalize_stage(
         self,
@@ -1490,9 +1724,16 @@ class DaruiApp(App[None]):
         payload: PostPayload,
         options: ExecutionOptions,
         confirmed: tuple[str, bool] | None,
+        *,
+        continue_stagger: bool = False,
     ) -> None:
         if confirmed is None:
-            self._set_banner("已取消加入排程，未寫入任務。", level="info")
+            if self._stagger_queue:
+                self._stagger_queue.clear()
+                self._stagger_total = 0
+                self._set_banner("已取消剩餘批量錯開排程。", level="info")
+            else:
+                self._set_banner("已取消加入排程，未寫入任務。", level="info")
             return
 
         confirmed_schedule_at_utc, dry_run = confirmed
@@ -1519,6 +1760,8 @@ class DaruiApp(App[None]):
                     now=self._now_fn() if self._now_fn else None,
                 )
         except DaruiError as exc:
+            self._stagger_queue.clear()
+            self._stagger_total = 0
             self._set_banner(f"Stage 失敗 ({exc.code}): {exc.message}", level="error")
             return
 
@@ -1533,7 +1776,10 @@ class DaruiApp(App[None]):
                 scheduled_at_utc=confirmed_schedule_at_utc,
                 confirm_handler=self._run_confirm_job,
             ),
-            self._on_stage_result_dismissed,
+            lambda pub_result: self._on_stage_result_dismissed(
+                pub_result,
+                continue_stagger=continue_stagger,
+            ),
         )
 
     # Queue & History View
@@ -1671,6 +1917,25 @@ class DaruiApp(App[None]):
     @on(Button.Pressed, "#btn-refresh-health")
     def _btn_refresh_health(self) -> None:
         self._refresh_health_view()
+
+    @on(Button.Pressed, "#btn-check-selectors-live")
+    def _btn_check_selectors_live(self) -> None:
+        self._run_live_selector_audit()
+
+    @work(exclusive=True, group="selector_audit")
+    async def _run_live_selector_audit(self) -> None:
+        widget = self.query_one("#health-selectors-section", Static)
+        widget.update("Selector Health Probes (live 唯讀巡檢中…)")
+        report: SelectorAuditReport = await self._browser_adapter.check_selectors_readonly(live=True)
+        lines = [f"Selector Health Probes (live 唯讀巡檢) — {report.detail}"]
+        if report.auth_required:
+            lines.append("  [WARN] 需要人工登入驗證：請先執行 darui browser login")
+        for entry in report.probes:
+            light = {"ok": "[OK]", "warn": "[WARN]", "fail": "[FAIL]"}.get(entry.status, "[?]")
+            lines.append(
+                f"  {light} {entry.key}（{entry.candidate_count} 組）— {entry.detail}"
+            )
+        widget.update("\n".join(lines))
 
     # Health View
     async def collect_health_snapshot(self) -> HealthProbeSnapshot:

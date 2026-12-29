@@ -250,6 +250,9 @@ class PlaywrightIgBrowserBackend:
             os.chmod(self._profile_dir, 0o700)
         except OSError:
             pass
+        from darui.execution.browser_adapter import heal_stale_browser_profile_locks
+
+        heal_stale_browser_profile_locks(self._profile_dir)
 
         async with factory() as pw:
             context = await pw.chromium.launch_persistent_context(

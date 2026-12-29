@@ -1242,5 +1242,84 @@ async def test_tui_queue_approve_non_pending_shows_warning_no_db_write(tmp_path:
         conn.close()
 
 
+async def test_v062_tui_staggered_schedule_prefills_manual_confirm_modal(tmp_path: Path) -> None:
+    """v0.6.2: [B] previews staggered schedule and steps through ScheduleConfirmModal pre-filled."""
+    from darui.tui.app import StaggeredScheduleModal
+
+    media_a = _make_real_jpeg(tmp_path, "CWT74_Stagger_A")
+    media_b = _make_real_jpeg(tmp_path, "CWT74_Stagger_B")
+    batch_a = _make_batch("CWT74_Stagger_A", media_a, coser_handle="alice_cos")
+    batch_b = _make_batch("CWT74_Stagger_B", media_b, coser_handle="alice_cos")
+    fixed_now = dt.datetime(2026, 12, 29, 8, 0, 0, tzinfo=dt.timezone.utc)  # 16:00 UTC+8
+    app = _base_app(tmp_path, batches=[batch_a, batch_b], now_fn=lambda: fixed_now)
+
+    async with app.run_test(size=(120, 34)) as pilot:
+        await pilot.pause()
+        await pilot.press("b")
+        await pilot.pause()
+        assert isinstance(app.screen, StaggeredScheduleModal)
+
+        app.screen.query_one("#stagger-start-input", Input).value = "2026-12-30 12:00"
+        app.screen.query_one("#stagger-interval-input", Input).value = "6"
+        await pilot.pause()
+        preview_text = _widget_text(app.screen.query_one("#stagger-preview", Static))
+        assert "2026-12-30 12:00" in preview_text
+        assert "2026-12-30 18:00" in preview_text
+
+        await pilot.click("#btn-stagger-confirm")
+        await pilot.pause()
+        assert isinstance(app.screen, ScheduleConfirmModal)
+        assert app.screen.query_one("#schedule-time-input", Input).value == "2026-12-30 12:00"
+
+        # Cancelling aborts remaining queue cleanly without writing jobs
+        await pilot.click("#btn-schedule-cancel")
+        await pilot.pause()
+        assert not isinstance(app.screen, ScheduleConfirmModal)
+        assert _count_rows(app.db_path, "schedule_jobs") == 0
+
+
+async def test_v062_tui_health_live_selector_audit_button(tmp_path: Path) -> None:
+    """v0.6.2: [H] live selector audit button calls check_selectors_readonly(live=True)."""
+    from darui.execution.browser_adapter import SelectorAuditReport, SelectorProbeEntry
+
+    class _AuditBrowser:
+        async def check_session_health(self, *, probe_live: bool = False) -> BrowserSessionHealth:
+            return BrowserSessionHealth(
+                ok=True,
+                profile_exists=True,
+                logged_in=None,
+                profile_dir=tmp_path / "p",
+                detail="ok",
+            )
+
+        async def check_selectors_readonly(self, *, live: bool = False) -> SelectorAuditReport:
+            assert live is True
+            return SelectorAuditReport(
+                ok=False,
+                mode="live",
+                selectors_path=SELECTORS_PATH,
+                probes=[
+                    SelectorProbeEntry(
+                        key="create_button",
+                        status="fail",
+                        candidate_count=5,
+                        detail="drifted",
+                    )
+                ],
+                detail="偵測到漂移",
+            )
+
+    app = _base_app(tmp_path, batches=[])
+    app._browser_adapter = _AuditBrowser()  # type: ignore[assignment]
+    async with app.run_test(size=(110, 32)) as pilot:
+        await pilot.press("h")
+        await pilot.pause()
+        await pilot.click("#btn-check-selectors-live")
+        await pilot.pause(0.2)
+        text = _widget_text(app.query_one("#health-selectors-section", Static))
+        assert "[FAIL] create_button" in text
+        assert "偵測到漂移" in text
+
+
 
 

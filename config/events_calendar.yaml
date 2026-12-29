@@ -29,9 +29,9 @@ events:
     series: "FF"
     aliases: ["ff48"]
     days:
-      1: "2027-02-05"
-      2: "2027-02-06"
-      3: "2027-02-07"
+      1: "2027-02-19"
+      2: "2027-02-20"
+      3: "2027-02-21"
 
   # --- Comic World Taiwan (CWT / CWT-T / CWT-K) ---
   CWT68:
@@ -105,6 +105,38 @@ events:
       1: "2026-09-05"
       2: "2026-09-06"
 
+  CWT75:
+    name: "Comic World Taiwan 75 (Taipei)"
+    series: "CWT"
+    aliases: ["cwt75", "cwt_75"]
+    days:
+      1: "2027-02-13"
+      2: "2027-02-14"
+
+  CWTK52:
+    name: "Comic World Taiwan K52 (Kaohsiung)"
+    series: "CWT"
+    aliases: ["cwtk52", "cwt_k52"]
+    days:
+      1: "2027-02-20"
+      2: "2027-02-21"
+
+  CWTT37:
+    name: "Comic World Taiwan T37 (Taichung)"
+    series: "CWT"
+    aliases: ["cwtt37", "cwt_t37"]
+    days:
+      1: "2027-04-10"
+      2: "2027-04-11"
+
+  CWT76:
+    name: "Comic World Taiwan 76 (Taipei)"
+    series: "CWT"
+    aliases: ["cwt76", "cwt_76"]
+    days:
+      1: "2027-08-14"
+      2: "2027-08-15"
+
   # --- Petit Fancy (PF) ---
   PF41:
     name: "Petit Fancy 41"
@@ -137,6 +169,14 @@ events:
     days:
       1: "2026-11-07"
       2: "2026-11-08"
+
+  PF46:
+    name: "Petit Fancy 46"
+    series: "PF"
+    aliases: ["pf46"]
+    days:
+      1: "2027-05-15"
+      2: "2027-05-16"
 
   # --- Cosplay Comic Festival (CCF) ---
   CCF05:
