@@ -37,7 +37,7 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from darui.core.guards import redact_secrets, validate_cdp_endpoint
+from darui.core.guards import redact_secrets
 from darui.core.inbox_scanner import (
     CAROUSEL_WARNING_THRESHOLD,
     InboxBatch,
@@ -51,6 +51,7 @@ from darui.core.schemas import (
     ValidationErrorDetail,
     normalize_tui_handle,
 )
+from darui.core.settings import DaruiSettings
 from darui.core.templates import (
     DEFAULT_TEMPLATES_DIR,
     MAX_CAPTION_LENGTH,
@@ -62,13 +63,7 @@ from darui.core.verifier import (
     VerificationReport,
     verify_post,
 )
-from darui.execution.ig_graph_client import (
-    DEFAULT_EXPIRING_WARN_DAYS,
-    DEFAULT_TOKEN_PATH,
-    IgGraphClient,
-    TokenStatus,
-    check_token_health,
-)
+from darui.execution.browser_adapter import BrowserSessionHealth, InstagramBrowserAdapter
 from darui.execution.router import (
     DEFAULT_RUNTIME_ROOT,
     PublishResult,
@@ -78,17 +73,15 @@ from darui.execution.router import (
 )
 from darui.providers.base import SearchItem, SearchProvider, SearchResponse, SearchScope
 from darui.providers.composite import CompositeSearchProvider
-from darui.providers.ig_funnel import DEFAULT_CDP_ENDPOINT, DEFAULT_SELECTORS_PATH
+from darui.providers.ig_funnel import DEFAULT_BROWSER_PROFILE_DIR, DEFAULT_SELECTORS_PATH
 from darui.scheduler.launchd import (
     DEFAULT_LAUNCH_AGENTS_DIR,
-    TOKEN_REFRESH_PLIST_FILENAME,
     WORKER_PLIST_FILENAME,
 )
 from darui.scheduler.service import cancel_job, retry_job
 from darui.storage.db import DEFAULT_DB_PATH, connect_db, format_utc, init_db, parse_utc
 from darui.storage.history import PublishHistoryEntry, list_publish_history
 from darui.storage.known_handles import DEFAULT_KNOWN_HANDLES_PATH, KnownHandlesStore
-from darui.storage.temp_storage import LocalMockStorage, StorageHealth, TempMediaStorage
 
 logger = logging.getLogger(__name__)
 
@@ -178,16 +171,12 @@ class IgSearchSelection:
 
 @dataclass(frozen=True)
 class HealthProbeSnapshot:
-    """Read-only diagnostic snapshot rendered by the Health & Auth view (FR-10)."""
+    """Read-only diagnostic snapshot rendered by the Health view (FR-10)."""
 
-    token_status: TokenStatus
-    storage_health: StorageHealth
-    cdp_endpoint: str
-    cdp_ok: bool
-    cdp_detail: str
+    browser_health: BrowserSessionHealth
+    headless: bool
     selector_probes: dict[str, tuple[str, int]] = field(default_factory=dict)
     worker_plist_installed: bool = False
-    refresh_plist_installed: bool = False
 
 
 def draft_path_for_batch(drafts_dir: Path, batch_id: str) -> Path:
@@ -775,46 +764,71 @@ class DaruiApp(App[None]):
     def __init__(
         self,
         *,
-        inbox_dir: Path | str = Path("media_inbox"),
-        runtime_dir: Path | str = DEFAULT_RUNTIME_ROOT,
+        settings: DaruiSettings | None = None,
+        inbox_dir: Path | str | None = None,
+        runtime_dir: Path | str | None = None,
         db_path: Path | str | None = None,
-        calendar_path: Path | str = DEFAULT_CALENDAR_PATH,
-        templates_dir: Path | str = DEFAULT_TEMPLATES_DIR,
-        known_handles_path: Path | str = DEFAULT_KNOWN_HANDLES_PATH,
-        selectors_path: Path | str = DEFAULT_SELECTORS_PATH,
-        token_path: Path | str | None = None,
+        calendar_path: Path | str | None = None,
+        templates_dir: Path | str | None = None,
+        known_handles_path: Path | str | None = None,
+        selectors_path: Path | str | None = None,
+        profile_dir: Path | str | None = None,
+        headless: bool | None = None,
         launch_agents_dir: Path | str = DEFAULT_LAUNCH_AGENTS_DIR,
-        cdp_endpoint: str = DEFAULT_CDP_ENDPOINT,
-        storage: TempMediaStorage | None = None,
+        browser_adapter: InstagramBrowserAdapter | None = None,
+        browser_health_probe: Callable[[], Awaitable[BrowserSessionHealth]] | None = None,
         search_provider: SearchProvider | None = None,
         stage_callback: StageCallback | None = None,
         confirm_callback: ConfirmCallback | None = None,
-        cdp_health_probe: CdpHealthProbe | None = None,
         selector_probe: SelectorProbe | None = None,
         batches: Sequence[InboxBatch] | None = None,
         debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
-        external_timeout_ms: int = DEFAULT_EXTERNAL_TIMEOUT_MS,
+        external_timeout_ms: int | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
-        allow_cdp_fallback: bool = False,
-        token_warn_days: int = DEFAULT_EXPIRING_WARN_DAYS,
         now_fn: Callable[[], dt.datetime] | None = None,
     ) -> None:
         super().__init__()
-        self.inbox_dir = Path(inbox_dir)
-        self.runtime_dir = Path(runtime_dir)
+        cfg = settings
+        self.settings = cfg
+        self.inbox_dir = Path(
+            inbox_dir if inbox_dir is not None else (cfg.paths.inbox_dir if cfg else "media_inbox")
+        )
+        self.runtime_dir = Path(
+            runtime_dir if runtime_dir is not None else (cfg.paths.runtime_dir if cfg else DEFAULT_RUNTIME_ROOT)
+        )
         self.drafts_dir = self.runtime_dir / "drafts"
         self.db_path = Path(db_path) if db_path is not None else (self.runtime_dir / "darui.db")
-        self.calendar_path = Path(calendar_path)
-        self.templates_dir = Path(templates_dir)
-        self.known_handles_path = Path(known_handles_path)
-        self.selectors_path = Path(selectors_path)
-        self.token_path = Path(token_path) if token_path is not None else (self.runtime_dir / "ig_api_token.json")
+        self.calendar_path = Path(
+            calendar_path if calendar_path is not None else (cfg.paths.calendar_path if cfg else DEFAULT_CALENDAR_PATH)
+        )
+        self.templates_dir = Path(
+            templates_dir if templates_dir is not None else (cfg.paths.templates_dir if cfg else DEFAULT_TEMPLATES_DIR)
+        )
+        self.known_handles_path = Path(
+            known_handles_path
+            if known_handles_path is not None
+            else (cfg.paths.known_handles_path if cfg else DEFAULT_KNOWN_HANDLES_PATH)
+        )
+        self.selectors_path = Path(
+            selectors_path if selectors_path is not None else (cfg.paths.selectors_path if cfg else DEFAULT_SELECTORS_PATH)
+        )
+        self.profile_dir = Path(
+            profile_dir
+            if profile_dir is not None
+            else (cfg.browser.profile_dir if cfg else DEFAULT_BROWSER_PROFILE_DIR)
+        )
+        self.headless = (
+            bool(headless)
+            if headless is not None
+            else (cfg.browser.headless if cfg else True)
+        )
         self.launch_agents_dir = Path(launch_agents_dir)
-        self.cdp_endpoint = cdp_endpoint
-        self.allow_cdp_fallback = allow_cdp_fallback
-        self.token_warn_days = token_warn_days
         self.debounce_seconds = float(debounce_seconds)
-        self.external_timeout_ms = int(external_timeout_ms)
+        self.external_timeout_ms = int(
+            external_timeout_ms
+            if external_timeout_ms is not None
+            else (cfg.search.external_timeout_ms if cfg else DEFAULT_EXTERNAL_TIMEOUT_MS)
+        )
         self._sleep_fn = sleep_fn
         self._now_fn = now_fn
 
@@ -824,12 +838,22 @@ class DaruiApp(App[None]):
             if search_provider is not None
             else CompositeSearchProvider(memory_store=self._known_handles_store)
         )
-        self._storage: TempMediaStorage = (
-            storage if storage is not None else LocalMockStorage(self.runtime_dir)
-        )
+        if browser_adapter is not None:
+            self._browser_adapter = browser_adapter
+        else:
+            self._browser_adapter = InstagramBrowserAdapter(
+                profile_dir=self.profile_dir,
+                headless=self.headless,
+                selectors_path=self.selectors_path,
+                runtime_dir=self.runtime_dir,
+                timezone_name=cfg.browser.timezone if cfg else "Asia/Taipei",
+                action_timeout_ms=cfg.browser.action_timeout_ms if cfg else 15_000,
+                viewport_width=cfg.browser.viewport_width if cfg else 1280,
+                viewport_height=cfg.browser.viewport_height if cfg else 900,
+            )
+        self._browser_health_probe = browser_health_probe
         self._stage_callback = stage_callback
         self._confirm_callback = confirm_callback
-        self._cdp_health_probe = cdp_health_probe
         self._selector_probe = selector_probe
 
         self._injected_batches = list(batches) if batches is not None else None
@@ -905,9 +929,7 @@ class DaruiApp(App[None]):
                 with Horizontal(id="health-toolbar"):
                     yield Button("重新檢查", id="btn-refresh-health", variant="primary")
                     yield Button("返回收件匣 (I)", id="btn-health-back", variant="default")
-                yield Static("", id="health-token-section", classes="health-section", markup=False)
-                yield Static("", id="health-storage-section", classes="health-section", markup=False)
-                yield Static("", id="health-cdp-section", classes="health-section", markup=False)
+                yield Static("", id="health-browser-section", classes="health-section", markup=False)
                 yield Static("", id="health-selectors-section", classes="health-section", markup=False)
                 yield Static("", id="health-launchd-section", classes="health-section", markup=False)
 
@@ -1436,24 +1458,11 @@ class DaruiApp(App[None]):
         if self._confirm_callback is not None:
             return await self._confirm_callback(job_id, confirm_token)
 
-        graph_client: IgGraphClient | None = None
-        if self.token_path.is_file():
-            try:
-                graph_client = IgGraphClient.from_token_file(self.token_path)
-            except DaruiError as exc:
-                logger.warning(
-                    "Unable to load IG token for confirm_job (%s): %s",
-                    exc.code,
-                    _scrub_secret_text(exc.message, confirm_token),
-                )
-
         return await confirm_job(
             job_id,
             confirm_token,
             db_path=self.db_path,
-            storage=self._storage,
-            graph_client=graph_client,
-            allow_cdp_fallback=self.allow_cdp_fallback,
+            browser_adapter=self._browser_adapter,
             runtime_root=self.runtime_dir,
             inbox_root=self.inbox_dir if self.inbox_dir.is_dir() else None,
             templates_dir=self.templates_dir,
@@ -1505,7 +1514,6 @@ class DaruiApp(App[None]):
                     staged_options,
                     db_path=self.db_path,
                     fingerprint_sha256=batch.fingerprint_sha256,
-                    allow_cdp_fallback=self.allow_cdp_fallback,
                     templates_dir=self.templates_dir,
                     batch_id=batch.batch_id,
                     now=self._now_fn() if self._now_fn else None,
@@ -1664,27 +1672,13 @@ class DaruiApp(App[None]):
     def _btn_refresh_health(self) -> None:
         self._refresh_health_view()
 
-    # Health & Auth View
+    # Health View
     async def collect_health_snapshot(self) -> HealthProbeSnapshot:
-        """Collect read-only health diagnostics without exposing plaintext tokens (FR-10, NFR-05)."""
-        now_val = self._now_fn() if self._now_fn else None
-        token_status = check_token_health(
-            self.token_path,
-            warn_days=self.token_warn_days,
-            now=now_val,
-        )
-        storage_health = await self._storage.health_check()
-
-        try:
-            validated_endpoint = validate_cdp_endpoint(self.cdp_endpoint)
-        except DaruiError as exc:
-            validated_endpoint = self.cdp_endpoint
-            cdp_ok, cdp_detail = False, exc.message
+        """Collect read-only health diagnostics for Playwright headless browser mode."""
+        if self._browser_health_probe is not None:
+            browser_health = await self._browser_health_probe()
         else:
-            if self._cdp_health_probe is not None:
-                cdp_ok, cdp_detail = await self._cdp_health_probe()
-            else:
-                cdp_ok, cdp_detail = False, "離線未探測（需啟動 Chrome :9222）"
+            browser_health = await self._browser_adapter.check_session_health(probe_live=False)
 
         probe_keys, selector_map = _load_selector_health_keys(self.selectors_path)
         selector_probes: dict[str, tuple[str, int]] = {}
@@ -1699,54 +1693,32 @@ class DaruiApp(App[None]):
                 selector_probes[key] = ("ok", len(candidates))
 
         worker_plist = (self.launch_agents_dir / WORKER_PLIST_FILENAME).is_file()
-        refresh_plist = (self.launch_agents_dir / TOKEN_REFRESH_PLIST_FILENAME).is_file()
         return HealthProbeSnapshot(
-            token_status=token_status,
-            storage_health=storage_health,
-            cdp_endpoint=validated_endpoint,
-            cdp_ok=cdp_ok,
-            cdp_detail=cdp_detail,
+            browser_health=browser_health,
+            headless=self.headless,
             selector_probes=selector_probes,
             worker_plist_installed=worker_plist,
-            refresh_plist_installed=refresh_plist,
         )
 
     @work(exclusive=True, group="health")
     async def _refresh_health_view(self) -> None:
         snapshot = await self.collect_health_snapshot()
-        tok = snapshot.token_status
-        days_text = f"{tok.days_remaining:.1f} 天" if tok.days_remaining is not None else "N/A"
-        tok_light = "[WARN]" if tok.expiring_soon else ("[OK]" if tok.ok else "[FAIL]")
-        l2_text = "已啟用" if tok.has_business_discovery else "未啟用（選配）"
-        self.query_one("#health-token-section", Static).update(
-            "\n".join(
-                [
-                    "Instagram Token & L2 Business Discovery",
-                    f"  狀態：{tok_light} {tok.code or 'OK'} — {redact_secrets(tok.message)}",
-                    f"  剩餘效期：{days_text}",
-                    f"  L2 Business Discovery：{l2_text}",
-                ]
-            )
+        bh = snapshot.browser_health
+        b_light = "[OK]" if bh.ok else "[WARN]"
+        mode_text = "無頭模式 (headless)" if snapshot.headless else "有頭模式 (headed)"
+        login_text = (
+            "已登入（即時探測）"
+            if bh.logged_in is True
+            else ("未登入／需重新登入" if bh.logged_in is False else "尚未即時探測（可執行 darui browser status --live）")
         )
-        st = snapshot.storage_health
-        st_light = "[OK]" if st.ok else "[FAIL]"
-        pub_text = "可發布" if st.publishable else "僅 dry-run（不可直接發布）"
-        self.query_one("#health-storage-section", Static).update(
+        self.query_one("#health-browser-section", Static).update(
             "\n".join(
                 [
-                    "TempMediaStorage",
-                    f"  Backend：{st.backend} {st_light} ({pub_text})",
-                    f"  詳情：{st.detail}",
-                ]
-            )
-        )
-        cdp_light = "[OK]" if snapshot.cdp_ok else "[WARN]"
-        self.query_one("#health-cdp-section", Static).update(
-            "\n".join(
-                [
-                    "Chrome CDP (:9222)",
-                    f"  Endpoint：{snapshot.cdp_endpoint} {cdp_light}",
-                    f"  狀態：{snapshot.cdp_detail}",
+                    "Playwright 無頭瀏覽器 (Instagram Web)",
+                    f"  狀態：{b_light} {mode_text}",
+                    f"  設定檔：{bh.profile_dir}",
+                    f"  登入態：{login_text}",
+                    f"  詳情：{redact_secrets(bh.detail)}",
                 ]
             )
         )
@@ -1760,13 +1732,11 @@ class DaruiApp(App[None]):
         self.query_one("#health-selectors-section", Static).update("\n".join(sel_lines))
 
         w_light = "[OK] 已安裝" if snapshot.worker_plist_installed else "[WARN] 未安裝"
-        r_light = "[OK] 已安裝" if snapshot.refresh_plist_installed else "[WARN] 未安裝"
         self.query_one("#health-launchd-section", Static).update(
             "\n".join(
                 [
                     "macOS launchd plist 狀態",
                     f"  {WORKER_PLIST_FILENAME}：{w_light}",
-                    f"  {TOKEN_REFRESH_PLIST_FILENAME}：{r_light}",
                 ]
             )
         )

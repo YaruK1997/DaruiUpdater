@@ -26,7 +26,6 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "publish_history",
         "approval_tokens",
         "search_cache",
-        "media_staging_log",
     }
 )
 
@@ -84,17 +83,6 @@ CREATE TABLE IF NOT EXISTS search_cache (
     source TEXT NOT NULL,
     results_json TEXT NOT NULL,
     expires_at_utc TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS media_staging_log (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    job_id TEXT NOT NULL REFERENCES schedule_jobs(job_id) ON DELETE CASCADE,
-    storage_backend TEXT NOT NULL,
-    object_key TEXT NOT NULL,
-    public_url TEXT NOT NULL,
-    uploaded_at_utc TEXT NOT NULL,
-    deleted_at_utc TEXT,
-    cleanup_error TEXT
 );
 """
 

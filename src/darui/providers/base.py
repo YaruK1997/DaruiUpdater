@@ -18,9 +18,8 @@ from darui.storage.db import connect_db, format_utc, init_db, parse_utc, transac
 SearchScope = Literal["ig_handle", "work", "character"]
 SearchSource = Literal[
     "local_memory",
-    "official_api",
-    "cdp_xhr",
-    "cdp_dom",
+    "browser_xhr",
+    "browser_dom",
     "bangumi",
     "wiki",
     "moegirl",
@@ -29,9 +28,8 @@ SearchStatus = Literal["ok", "auth_required", "error"]
 
 SOURCE_TAGS: dict[SearchSource, str] = {
     "local_memory": "歷史",
-    "official_api": "API",
-    "cdp_xhr": "IG-XHR",
-    "cdp_dom": "IG-DOM",
+    "browser_xhr": "IG-XHR",
+    "browser_dom": "IG-DOM",
     "bangumi": "Bangumi",
     "wiki": "Wiki",
     "moegirl": "Moegirl",
@@ -39,12 +37,11 @@ SOURCE_TAGS: dict[SearchSource, str] = {
 
 _SOURCE_PRIORITY: dict[SearchSource, int] = {
     "local_memory": 0,
-    "official_api": 1,
-    "cdp_xhr": 2,
-    "cdp_dom": 3,
-    "bangumi": 4,
-    "wiki": 5,
-    "moegirl": 6,
+    "browser_xhr": 1,
+    "browser_dom": 2,
+    "bangumi": 3,
+    "wiki": 4,
+    "moegirl": 5,
 }
 
 MAX_QUERY_LENGTH = 100

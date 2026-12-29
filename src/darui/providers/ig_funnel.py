@@ -1,21 +1,20 @@
-"""Instagram 3-layer search funnel: L1 local memory -> L2 Business Discovery -> L3 CDP (FR-05)."""
+"""Instagram 2-layer search funnel: L1 local memory -> L2 Playwright headless browser (FR-05)."""
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
-import httpx
 import yaml
 
-from darui.core.guards import DomainGuard, validate_cdp_endpoint
-from darui.core.schemas import HANDLE_PATTERN, DaruiError
+from darui.core.guards import DomainGuard
+from darui.core.schemas import HANDLE_PATTERN
 from darui.providers.base import (
     DEFAULT_CACHE_TTL_SECONDS,
     SearchItem,
@@ -33,16 +32,18 @@ from darui.storage.known_handles import KnownHandlesStore
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TOKEN_PATH = Path(".runtime/ig_api_token.json")
 DEFAULT_RUNTIME_DIR = Path(".runtime")
+DEFAULT_BROWSER_PROFILE_DIR = DEFAULT_RUNTIME_DIR / "browser_profile"
 DEFAULT_SELECTORS_PATH = Path("config/ig_selectors.yaml")
-DEFAULT_CDP_ENDPOINT = "http://127.0.0.1:9222"
-USER_AGENT = "DaruiUpdater/0.1 (local-personal-tool)"
 IG_HOME_URL = "https://www.instagram.com/"
-GRAPH_API_VERSION = "v22.0"
 
 _AUTH_URL_MARKERS = ("/accounts/login", "/challenge/", "/two_factor")
-_AUTH_DOM_SELECTORS = ('input[name="verificationCode"]', 'iframe[src*="captcha"]')
+_AUTH_DOM_SELECTORS = (
+    'input[name="verificationCode"]',
+    'iframe[src*="captcha"]',
+    'input[name="username"]',
+    'div[aria-label="Log In"]',
+)
 _TOPSEARCH_URL_RE = re.compile(r"/(?:api/v1/)?web/search/topsearch/")
 _RESERVED_IG_PATHS: frozenset[str] = frozenset(
     {
@@ -112,8 +113,8 @@ def parse_topsearch_payload(query: str, payload: Any) -> list[SearchItem]:
         items.append(
             SearchItem(
                 value=username,
-                label=format_search_label("cdp_xhr", display),
-                source="cdp_xhr",
+                label=format_search_label("browser_xhr", display),
+                source="browser_xhr",
                 score=score,
                 needs_confirm=True,
                 meta={"full_name": full_name, "is_verified": is_verified},
@@ -123,7 +124,7 @@ def parse_topsearch_payload(query: str, payload: Any) -> list[SearchItem]:
 
 
 def parse_dom_search_entries(query: str, entries: list[dict[str, str]]) -> list[SearchItem]:
-    """Parse extracted DOM search drawer entries into ``cdp_dom`` ``SearchItem`` list."""
+    """Parse extracted DOM search drawer entries into ``browser_dom`` ``SearchItem`` list."""
     items: list[SearchItem] = []
     for entry in entries:
         href = str(entry.get("href") or "").strip()
@@ -146,36 +147,14 @@ def parse_dom_search_entries(query: str, entries: list[dict[str, str]]) -> list[
         items.append(
             SearchItem(
                 value=username,
-                label=format_search_label("cdp_dom", display),
-                source="cdp_dom",
+                label=format_search_label("browser_dom", display),
+                source="browser_dom",
                 score=score,
                 needs_confirm=True,
                 meta={"raw_text": text},
             )
         )
     return dedupe_and_sort_items(items)
-
-
-def load_business_discovery_credentials(
-    token_path: Path | str | None,
-) -> tuple[str, str] | None:
-    """Read optional ``(fb_graph_token, fb_ig_user_id)`` from ``.runtime/ig_api_token.json``."""
-    if token_path is None:
-        return None
-    path = Path(token_path)
-    if not path.exists():
-        return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(raw, dict):
-        return None
-    token = raw.get("fb_graph_token")
-    user_id = raw.get("fb_ig_user_id")
-    if isinstance(token, str) and token.strip() and isinstance(user_id, str) and user_id.strip():
-        return (token.strip(), user_id.strip())
-    return None
 
 
 def _is_auth_required_url(url: str) -> bool:
@@ -223,31 +202,37 @@ async def capture_auth_screenshot(
     return shot_path
 
 
-class IgCdpSearchBackend(Protocol):
-    """Injectable L3 Chrome CDP search backend Protocol."""
+class IgBrowserSearchBackend(Protocol):
+    """Injectable L2 Playwright headless browser search backend Protocol."""
 
     async def search(self, query: str) -> SearchResponse:
-        """Run L3 IG search and return ``SearchResponse``."""
+        """Run L2 IG search and return ``SearchResponse``."""
         ...
 
 
-class PlaywrightIgCdpBackend:
-    """Real Chrome CDP ``:9222`` search backend with XHR primary and DOM fallback (FR-05)."""
+class PlaywrightIgBrowserBackend:
+    """Persistent Playwright headless browser search backend (XHR primary, DOM fallback)."""
 
     def __init__(
         self,
         *,
-        endpoint: str = DEFAULT_CDP_ENDPOINT,
+        profile_dir: Path | str = DEFAULT_BROWSER_PROFILE_DIR,
+        headless: bool = True,
         selectors_path: Path | str = DEFAULT_SELECTORS_PATH,
         runtime_dir: Path | str = DEFAULT_RUNTIME_DIR,
         timeout_ms: int = 5000,
+        viewport_width: int = 1280,
+        viewport_height: int = 900,
         domain_guard: DomainGuard | None = None,
         playwright_factory: Any | None = None,
     ) -> None:
-        self._endpoint = validate_cdp_endpoint(endpoint)
+        self._profile_dir = Path(profile_dir)
+        self._headless = bool(headless)
         self._selectors_path = Path(selectors_path)
         self._runtime_dir = Path(runtime_dir)
         self._timeout_ms = int(timeout_ms)
+        self._viewport_width = int(viewport_width)
+        self._viewport_height = int(viewport_height)
         self._domain_guard = domain_guard or DomainGuard()
         self._playwright_factory = playwright_factory
 
@@ -260,14 +245,24 @@ class PlaywrightIgCdpBackend:
         else:
             factory = self._playwright_factory
 
+        self._profile_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self._profile_dir, 0o700)
+        except OSError:
+            pass
+
         async with factory() as pw:
-            browser = await pw.chromium.connect_over_cdp(self._endpoint)
-            context = browser.contexts[0] if browser.contexts else await browser.new_context()
-            page = await context.new_page()
+            context = await pw.chromium.launch_persistent_context(
+                user_data_dir=str(self._profile_dir),
+                channel="chromium",
+                headless=self._headless,
+                viewport={"width": self._viewport_width, "height": self._viewport_height},
+            )
             try:
+                page = context.pages[0] if context.pages else await context.new_page()
                 return await self._search_with_page(page, query)
             finally:
-                await page.close()
+                await context.close()
 
     async def _search_with_page(self, page: Any, query: str) -> SearchResponse:
         timeout_sec = max(0.05, self._timeout_ms / 1000.0)
@@ -328,7 +323,7 @@ class PlaywrightIgCdpBackend:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("IG L3 XHR topsearch failed, falling back to DOM: %s", exc)
+                logger.warning("IG L2 XHR topsearch failed, falling back to DOM: %s", exc)
         finally:
             remove_listener = getattr(page, "remove_listener", None)
             if callable(remove_listener):
@@ -340,7 +335,7 @@ class PlaywrightIgCdpBackend:
                 status="auth_required",
                 items=[],
                 warnings=["AUTH_REQUIRED"],
-                degraded_sources=["cdp_xhr"],
+                degraded_sources=["browser_xhr"],
                 screenshot_path=shot_path,
             )
 
@@ -350,7 +345,7 @@ class PlaywrightIgCdpBackend:
             status="ok",
             items=dom_items,
             warnings=[],
-            degraded_sources=["cdp_xhr"],
+            degraded_sources=["browser_xhr"],
             screenshot_path=None,
         )
 
@@ -381,34 +376,24 @@ class PlaywrightIgCdpBackend:
 
 
 class IgFunnelProvider:
-    """3-layer Instagram handle search funnel: L1 memory -> L2 official API -> L3 CDP."""
+    """2-layer Instagram handle search funnel: L1 local memory -> L2 Playwright headless browser."""
 
     def __init__(
         self,
         memory_store: KnownHandlesStore,
         *,
         db_path: Path | str | None = None,
-        token_path: Path | str | None = DEFAULT_TOKEN_PATH,
-        enable_business_discovery: bool = False,
         external_timeout_ms: int = 5000,
         cache_ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
         l1_min_score: float = 0.70,
-        cdp_backend: IgCdpSearchBackend | None = None,
-        http_client: httpx.AsyncClient | None = None,
-        domain_guard: DomainGuard | None = None,
-        dry_run: bool = False,
+        browser_backend: IgBrowserSearchBackend | None = None,
     ) -> None:
         self._memory = memory_store
         self._db_path = db_path
-        self._token_path = token_path
-        self._enable_business_discovery = bool(enable_business_discovery)
         self._timeout_sec = max(0.05, external_timeout_ms / 1000.0)
         self._cache_ttl_seconds = int(cache_ttl_seconds)
         self._l1_min_score = float(l1_min_score)
-        self._cdp_backend = cdp_backend
-        self._http_client = http_client
-        self._domain_guard = domain_guard or DomainGuard()
-        self._dry_run = dry_run
+        self._browser_backend = browser_backend
 
     async def search(
         self,
@@ -432,28 +417,9 @@ class IgFunnelProvider:
 
         degraded_sources: list[str] = []
 
-        # L2: Optional Meta Business Discovery API.
-        if self._enable_business_discovery and HANDLE_PATTERN.match(normalized):
-            creds = load_business_discovery_credentials(self._token_path)
-            if creds is not None:
-                l2_items, l2_degraded = await self._search_l2_business_discovery(
-                    normalized,
-                    fb_graph_token=creds[0],
-                    fb_ig_user_id=creds[1],
-                )
-                if l2_items:
-                    return SearchResponse(
-                        status="ok",
-                        items=dedupe_and_sort_items([*l1_items, *l2_items]),
-                        warnings=warnings,
-                        degraded_sources=degraded_sources,
-                    )
-                if l2_degraded:
-                    degraded_sources.append("official_api")
-
-        # L3: Check SQLite search_cache (cdp_xhr first, then cdp_dom).
-        xhr_cache_key = build_cache_key("ig_handle", "cdp_xhr", normalized)
-        dom_cache_key = build_cache_key("ig_handle", "cdp_dom", normalized)
+        # L2: Check SQLite search_cache (browser_xhr first, then browser_dom).
+        xhr_cache_key = build_cache_key("ig_handle", "browser_xhr", normalized)
+        dom_cache_key = build_cache_key("ig_handle", "browser_dom", normalized)
         cached_xhr = read_search_cache(self._db_path, xhr_cache_key)
         if cached_xhr is not None:
             return SearchResponse(
@@ -471,9 +437,9 @@ class IgFunnelProvider:
                 degraded_sources=degraded_sources,
             )
 
-        # L3: Invoke CDP backend on cache miss.
-        if self._cdp_backend is None:
-            degraded_sources.append("cdp_xhr")
+        # L2: Invoke Playwright headless browser backend on cache miss.
+        if self._browser_backend is None:
+            degraded_sources.append("browser_xhr")
             return SearchResponse(
                 status="ok",
                 items=dedupe_and_sort_items(l1_items),
@@ -482,12 +448,12 @@ class IgFunnelProvider:
             )
 
         try:
-            l3_response = await self._cdp_backend.search(normalized)
+            l2_response = await self._browser_backend.search(normalized)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning("IG L3 CDP search failed: %s", exc)
-            degraded_sources.append("cdp_xhr")
+            logger.warning("IG L2 browser search failed: %s", exc)
+            degraded_sources.append("browser_xhr")
             return SearchResponse(
                 status="ok",
                 items=dedupe_and_sort_items(l1_items),
@@ -495,28 +461,28 @@ class IgFunnelProvider:
                 degraded_sources=degraded_sources,
             )
 
-        warnings.extend(l3_response.warnings)
-        for src in l3_response.degraded_sources:
+        warnings.extend(l2_response.warnings)
+        for src in l2_response.degraded_sources:
             if src not in degraded_sources:
                 degraded_sources.append(src)
 
-        if l3_response.status == "auth_required":
+        if l2_response.status == "auth_required":
             return SearchResponse(
                 status="auth_required",
                 items=[],
                 warnings=warnings,
                 degraded_sources=degraded_sources,
-                screenshot_path=l3_response.screenshot_path,
+                screenshot_path=l2_response.screenshot_path,
             )
 
-        if l3_response.status == "ok" and l3_response.items:
-            xhr_items = [item for item in l3_response.items if item.source == "cdp_xhr"]
-            dom_items = [item for item in l3_response.items if item.source == "cdp_dom"]
+        if l2_response.status == "ok" and l2_response.items:
+            xhr_items = [item for item in l2_response.items if item.source == "browser_xhr"]
+            dom_items = [item for item in l2_response.items if item.source == "browser_dom"]
             if xhr_items:
                 write_search_cache(
                     self._db_path,
                     xhr_cache_key,
-                    "cdp_xhr",
+                    "browser_xhr",
                     xhr_items,
                     ttl_seconds=self._cache_ttl_seconds,
                 )
@@ -524,86 +490,15 @@ class IgFunnelProvider:
                 write_search_cache(
                     self._db_path,
                     dom_cache_key,
-                    "cdp_dom",
+                    "browser_dom",
                     dom_items,
                     ttl_seconds=self._cache_ttl_seconds,
                 )
 
         return SearchResponse(
-            status=l3_response.status,
-            items=dedupe_and_sort_items([*l1_items, *l3_response.items]),
+            status=l2_response.status,
+            items=dedupe_and_sort_items([*l1_items, *l2_response.items]),
             warnings=warnings,
             degraded_sources=degraded_sources,
-            screenshot_path=l3_response.screenshot_path,
+            screenshot_path=l2_response.screenshot_path,
         )
-
-    async def _search_l2_business_discovery(
-        self,
-        query: str,
-        *,
-        fb_graph_token: str,
-        fb_ig_user_id: str,
-    ) -> tuple[list[SearchItem], bool]:
-        url = (
-            f"https://graph.facebook.com/{GRAPH_API_VERSION}/{fb_ig_user_id}"
-            f"?fields=business_discovery.username({query}){{username,name,followers_count}}"
-        )
-        try:
-            checked_url = self._domain_guard.check(url, dry_run=self._dry_run)
-        except DaruiError as exc:
-            logger.warning("IG L2 Business Discovery URL blocked by DomainGuard: %s", exc.code)
-            return ([], True)
-
-        headers = {
-            "Authorization": f"Bearer {fb_graph_token}",
-            "User-Agent": USER_AGENT,
-        }
-        try:
-            if self._http_client is not None:
-                response = await self._http_client.get(
-                    checked_url, headers=headers, timeout=self._timeout_sec
-                )
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout_sec) as client:
-                    response = await client.get(checked_url, headers=headers)
-        except asyncio.CancelledError:
-            raise
-        except httpx.HTTPError as exc:
-            logger.warning("IG L2 Business Discovery HTTP error: %s", exc.__class__.__name__)
-            return ([], True)
-
-        if response.status_code in (401, 403, 404) or response.status_code >= 400:
-            return ([], True)
-
-        try:
-            payload = response.json()
-        except ValueError:
-            return ([], True)
-
-        if not isinstance(payload, dict) or "error" in payload:
-            return ([], True)
-        discovery = payload.get("business_discovery")
-        if not isinstance(discovery, dict):
-            return ([], True)
-        username = str(discovery.get("username") or "").strip().removeprefix("@")
-        if not username:
-            return ([], True)
-        name = str(discovery.get("name") or "").strip()
-        followers_count = discovery.get("followers_count")
-        display = f"@{username} ({name})" if name else f"@{username}"
-        item = SearchItem(
-            value=username,
-            label=format_search_label("official_api", display),
-            source="official_api",
-            score=1.0,
-            needs_confirm=True,
-            meta={"name": name, "followers_count": followers_count},
-        )
-        write_search_cache(
-            self._db_path,
-            build_cache_key("ig_handle", "official_api", query),
-            "official_api",
-            [item],
-            ttl_seconds=self._cache_ttl_seconds,
-        )
-        return ([item], False)

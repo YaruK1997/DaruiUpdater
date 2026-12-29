@@ -2,7 +2,9 @@
 
 > **Single Source of Truth（規劃單一來源）**：本文件彙整 `DaruiUpdater` 後續所有版本之功能規劃、Hotfix 與已完成基準。**所有新增或修訂之版本計畫皆直接寫入本文件（最新版本置頂）**，`docs/00_task_dag.json` 仍專供 `tools/router.py` 執行期讀寫。
 >
-> **跨專案整併備註**：已承接舊版 `local-agent-up` 遺留價值項目（`v0.7.3`、`v0.9.0`、`v0.10.0`），並明確放棄所有本地模型相關項目（`llama.cpp` / Gemma 4 E4B / `gemini_bridge` / `v0.7.5` Thinking 熱切換 / `v0.8.0` 視覺選圖）。
+> **架構轉向決策（`v0.6.0`）**：取消官方 Instagram Graph API `v22.0` 與 R2/S3 雲端暫存，全面改以 **Playwright Persistent Context 無頭瀏覽器**直接操作 Instagram Web（首次 `darui browser login` 手動有頭登入保存 session，後續全無頭執行）。
+>
+> **跨專案整併備註**：已承接舊版 `local-agent-up` 遺留價值項目（`v0.6.2`、`v0.8.0`、`v0.9.0`），並明確放棄所有本地模型相關項目（`llama.cpp` / Gemma 4 E4B / `gemini_bridge` / `v0.7.5` Thinking 熱切換 / `v0.8.0` 視覺選圖）。
 
 ---
 
@@ -10,36 +12,39 @@
 
 | 版本 | 優先序 | 規劃主題 | 預估工時 | 狀態 | 備註 / 承接來源 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`v0.8.0`** | `P3` | 選配 `chrome-devtools-mcp` 開發／改版排錯伴生 & Reels / Threads 擴充評估 | 1–2 天 | `ROADMAP` | 承接原 `local-agent-up v0.10.0` |
-| **`v0.7.0`** | `P2` | 作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
-| **`v0.6.0`** | `P1` | 維運穩定度強化：2027 全年場次日曆、Chrome 孤兒 PID 自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.7.3` |
-| **`v0.5.0`** | `P0` | Production 上線必備：R2 / S3 正式 `TempMediaStorage`、`darui auth login` 初始化閉環、Graph API `v22.0` 實機驗收 | 1.5–2 天 | `ROADMAP` | 補齊現有 `LocalMockStorage` 缺口 |
-| **`v0.4.0+`** | — | 零本地 LLM 確定性 CLI / Textual 4 視圖 TUI / 混合雙軌執行 / SQLite 原子核可 | — | **`COMPLETED`** | 基準點 `main@46692b4`（覆蓋率 `94%`、Stage 3B/4 `Exit 0`） |
+| **`v0.9.0`** | `P3` | 選配 `chrome-devtools-mcp` 改版排錯伴生 & Reels / Threads 無頭自動化評估 | 1–2 天 | `ROADMAP` | 承接原 `local-agent-up v0.10.0` |
+| **`v0.8.0`** | `P2` | Feature：作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
+| **`v0.7.0`** | **`P1`** | **Feature：IG 多帳號隔離與快速切換（`darui account` + TUI 切換 + 排程任務綁定防誤發）** | **0.5–1 天** | **`ROADMAP`** | 支援多帳號獨立 Profile 與任務級防錯 |
+| **`v0.6.2`** | `P1` | 維運穩定度強化：2027 全年場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.7.3`（對齊無頭瀏覽器架構） |
+| **`v0.6.1`** | **`P0`** | **Hotfix：`media_inbox/` 照片目錄最多支援四層目錄** | **2–4 小時** | **`COMPLETED`** | 遞迴掃描 `MAX_SCAN_DEPTH = 4`、`L1<L2<L3<L4` 繼承 |
+| **`v0.6.0`** | `P0` | 純 Playwright 無頭瀏覽器重構：移除官方 Graph API 與 R2/S3 暫存，新增 `darui browser login/status` | — | **`COMPLETED`** | `auto/dev@8534316`（淨刪 6,289 行、`221 passed`、Stage 4 `Exit 0`） |
+| **`v0.5.0`** | — | R2 / S3 正式 `TempMediaStorage`、`darui auth init`、`settings.yaml` 嚴格載入 | — | `SUPERSEDED` | 曾於 `e1739d7` 完成，已依無頭瀏覽器決策由 `v0.6.0` 取代 |
+| **`v0.4.0+`** | — | 零本地 LLM 確定性 CLI / Textual 4 視圖 TUI / SQLite 原子核可 | — | **`COMPLETED`** | 基準點 `main@46692b4`（覆蓋率 `94%`、Stage 3B/4 `Exit 0`） |
 
 ```text
-  [v0.4.0+ COMPLETED] ──► [v0.5.0 P0] ──► [v0.6.0 P1] ──► [v0.7.0 P2] ──► [v0.8.0 P3]
-   確定性核心/TUI/閘門     R2/S3 雲端圖床   2027 場次日曆    標籤組記憶庫     DevTools 排錯
-   main@46692b4 (94%)     OAuth 初始化     PID 自癒+巡檢    原圖 QuickLook   Reels / Threads
-                          API 實機驗收     批量錯開排程     草稿首圖排序     架構評估
+  [v0.6.0 COMPLETED] ─► [v0.6.1 COMPLETED]  ─► [v0.6.2 P1] ─► [v0.7.0 P1 Feat] ─► [v0.8.0 P2 Feat] ─► [v0.9.0 P3]
+   Playwright 無頭重構    照片目錄最多 4 層     2027 場次日曆   IG 多帳號切換       標籤組記憶庫         DevTools 排錯
+   auto/dev@8534316      MAX_SCAN_DEPTH = 4   鎖檔自癒+巡檢   獨立 Profile        原圖 QuickLook       Reels / Threads
+   223 passed / Exit 0   逐層繼承 batch_meta   批量錯開排程    任務綁定防誤發      草稿首圖排序         無頭擴充評估
 ```
 
 ---
 
-## `[v0.8.0]` 選配 `chrome-devtools-mcp` 排錯伴生 & 多媒體／平台擴充評估（P3・Roadmap｜預估 1–2 天）
+## `[v0.9.0]` 選配 `chrome-devtools-mcp` 排錯伴生 & 多媒體／平台擴充評估（P3・Roadmap｜預估 1–2 天）
 
-> 承接原 `local-agent-up v0.10.0`。僅於 IG 前端改版排錯或 CDP 除錯時按需啟用，**絕不介入日常發佈流程**。
+> 承接原 `local-agent-up v0.10.0`。僅於 IG 前端改版排錯或 DOM selector 漂移除錯時按需啟用，**絕不介入日常無頭發佈流程**。
 
 - **選配 `chrome-devtools-mcp` 開發／改版排錯 Runbook**：
-  - 共掛專用 `http://127.0.0.1:9222`（強制啟用 `--no-usage-statistics --no-performance-crux`，選配 `--slim`）。
+  - 強制啟用 `--no-usage-statistics --no-performance-crux`（選配 `--slim`）。
   - **資安紅線**：嚴禁 `--autoConnect` 誤掛個人日常 Chrome；`evaluate_script` 須經人工核准。
   - 產出改版排錯 Runbook，快速定位 `config/ig_selectors.yaml` 的 EN / ZH-TW / JA 漂移。
 - **多媒體與雙平台擴充評估**：
-  - 評估 Reels 影片（`.mp4` / `.mov`）之 Graph API `v22.0` 容器建立、轉碼輪詢與 `TempMediaStorage` 大小限制。
-  - 評估 Threads API 雙平台共發之 Adapter 抽象邊界與文案範本相容性。
+  - 評估 Reels 影片（`.mp4` / `.mov`）之無頭瀏覽器上傳流程、轉碼等待與檔案大小限制。
+  - 評估 Threads Web 無頭雙平台共發之 Adapter 抽象邊界與文案範本相容性。
 
 ---
 
-## `[v0.7.0]` 作品／角色標籤組記憶庫與 TUI 原圖預覽／首圖排序（P2・Roadmap｜預估 1–1.5 天）
+## `[v0.8.0]` Feature：作品／角色標籤組記憶庫與 TUI 原圖預覽／首圖排序（P2・Roadmap｜預估 1–1.5 天）
 
 > 承接原 `local-agent-up v0.9.0`。強化 TUI 審稿效率與標籤一致性，**維持 `media_inbox/` 原始照片零異動**。
 
@@ -67,63 +72,146 @@
 
 ---
 
-## `[v0.6.0]` 維運穩定度強化：2027 場次日曆、Chrome 孤兒 PID 自癒、Selector 巡檢與批量錯開排程（P1・Roadmap｜預估 1–1.5 天）
+## `[v0.7.0]` Feature：IG 多帳號隔離與快速切換（P1・Roadmap｜預估 0.5–1 天）
 
-> 承接原 `local-agent-up v0.7.3`，優先補齊日常長期維運與防漂移能力。
+> 透過 Per-Account 獨立 Playwright Persistent Profile 物理隔離多個 Instagram 帳號，切換免重新登出／2FA，並以任務級 `account_alias` 綁定防止排程發錯帳號。
 
-- **補齊 2027 全年台灣場次日曆（`config/events_calendar.yaml`）**：
-  - 2027 目前僅收錄 `FF48`；補齊 CWT / CWT-T / CWT-K / PF / CCF 2027 已知場次，維持既有 `days: {1: "YYYY-MM-DD"}` schema 與 `exif_max_day_diff: 1` 驗證。
-- **Chrome `:9222` 孤兒 PID 偵測自癒**：
-  - 僅比對專用 `--user-data-dir=<REPO_ROOT>/chrome-profile`（`ps -ww` + macOS `/private/*` 正規化，**絕不觸碰個人 Chrome**）。
-  - 當 `:9222` 已回應但 PID 檔遺失／過期時自動同步回寫；啟動前遇無效 PID 之 `Singleton*` 鎖檔則安全清理。
-- **IG UI Selector 唯讀巡檢（`darui health check-selectors`）**：
-  - 唯讀檢測 `config/ig_selectors.yaml` 在 EN / ZH-TW / JA 語系下的關鍵側欄與 Modal selector（**0 寫入、0 點擊發文**）。
-  - 結果同步顯示於 TUI `[H]` Health & Auth 視圖（含漂移警告燈號）。
-- **TUI 批量錯開排程**：
-  - 對同 Coser 多批次提供起始時間＋等距小時數試算，逐批帶入既有手動確認發佈時間彈窗（不跳過人工核可）。
+```text
+  .runtime/browser_profiles/
+    ├─ default/  (0o700，自動相容既有 .runtime/browser_profile/)
+    ├─ main_ig/  (0o700，獨立 Cookie / sessionid / Keychain)
+    └─ alt_ig/   (0o700，獨立 Cookie / sessionid / Keychain)
+          ▲
+          │ 切換指標
+  .runtime/active_account.json (0o600 + flock)
+          ▲
+          ├── CLI: darui account list | login | use | status | remove
+          └── TUI: Header [IG: <alias>] + [U] 切換彈窗
+                       │
+                       ▼ (stage_job 寫入並納入 payload_sha256 鎖定)
+  schedule_jobs.account_alias ──► worker run-due 啟動對應 Profile (防發錯帳)
+```
+
+- **Per-Account 獨立 Profile 隔離與無痛遷移**：
+  - 各帳號存放於 `.runtime/browser_profiles/<alias>/`（`0o700`，別名限制 `^[A-Za-z0-9._-]{1,32}$`），免重複登出／2FA。
+  - 既有 `.runtime/browser_profile/` 自動向後相容對應為 `default`。
+- **CLI 帳號管理（`darui account`）**：
+  - 支援 `list`、`login <alias>`、`use <alias>`、`status [--account <alias>] [--live]`、`remove <alias>`（若仍有未完成排程任務則阻擋刪除）。
+  - `confirm` / `worker run-due` 亦支援 `--account <alias>` 覆蓋或篩選。
+- **排程與歷史綁定（防發錯帳號護欄）**：
+  - `schedule_jobs` 與 `publish_history` 新增 `account_alias` 欄位（SQLite 自動遷移）。
+  - `stage_job` 將 `account_alias` 納入 `payload_sha256` 雜湊鎖定；`worker run-due` 強制依任務綁定之 `account_alias` 啟動對應 Profile。
+  - `has_published` 改依 `(fingerprint_sha256, account_alias)` 判斷重發，允許同一組照片分別發佈至不同帳號。
+- **TUI 即時切換與防呆顯示**：
+  - Header 常駐顯示當前帳號 `[IG: <alias>]`，新增帳號切換彈窗（如 `[U]`）。
+  - 於 `[P]` 排程確認視窗、`[Q]` 佇列與 `[H]` 健康視圖清楚標示目標帳號與登入狀態。
 - **預計觸及檔案**：
-  - `config/events_calendar.yaml`
-  - `src/darui/execution/cdp_adapter.py`
+  - `src/darui/core/accounts.py`（新）
+  - `src/darui/execution/browser_adapter.py`
+  - `src/darui/execution/router.py`
+  - `src/darui/storage/db.py`
+  - `src/darui/storage/history.py`
   - `src/darui/cli.py`
   - `src/darui/tui/app.py`
   - 對應單元／整合測試
 
 ---
 
-## `[v0.5.0]` Production 上線必備：R2 / S3 正式 `TempMediaStorage`、`darui auth login` 與 Graph API `v22.0` 實機驗收（P0・Roadmap｜預估 1.5–2 天）
+## `[v0.6.2]` 維運穩定度強化：2027 場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程（P1・Roadmap｜預估 1–1.5 天）
 
-> 補齊目前從「`dry_run` 驗證完成」邁向「真實環境發佈」的最後一哩缺口。
+> 承接原 `local-agent-up v0.7.3`，全面對齊 `v0.6.0` 的 Playwright Persistent Context 無頭架構。
 
-```text
-  media_prep (白底 sRGB JPEG <= 8 MiB)
-        │
-        ▼
-  R2 / S3 TempMediaStorage (upload -> 短期簽章 / 公開 URL)
-        │  (DomainGuard HTTPS 白名單驗證)
-        ▼
-  Graph API v22.0 (單圖 / 輪播 / collaborators / user_tags)
-        │
-        ▼ (finally 強制執行，無論成敗)
-  delete(object_key) + 清理 .runtime/prepared/<job_id>/
-  (失敗物件寫入孤兒清理紀錄，供下次 worker run-due 重試)
-```
-
-- **正式雲端 `TempMediaStorage`（Cloudflare R2 / S3 相容）**：
-  - 擴充 `src/darui/storage/temp_storage.py`，新增支援 `storage_backend: "r2"` / `"s3"` 的正式實作（目前僅有 `LocalMockStorage`）。
-  - 短期公開／簽章 URL 須對齊 `DomainGuard` 精確 HTTPS 白名單；`finally` 強制呼叫 `delete(object_key)`，刪除失敗記錄孤兒鍵並於下次 `worker run-due` 補清。
-  - 串接 `health_check()` 至 TUI `[H]` Health & Auth 視圖顯示實際連線與可發佈燈號。
-- **OAuth / Token 初始化閉環**：
-  - 新增 `darui auth login`（或安全互動式匯入＋即刻呼叫 API 驗證有效性），以 `0o600` 原子寫入 `.runtime/ig_api_token.json`。
-  - 完整銜接既有 `darui auth refresh-token` 與 `launchd` 30 天自動續期；全流程維持 `SecretRedactionFilter` 零明文輸出。
-- **Graph API `v22.0` 實機端到端驗收**：
-  - 使用真實 Professional Account（Business / Creator）驗證單圖、輪播、協作者邀請與 `user_tags`（`x, y ∈ [0.0, 1.0]`）座標標記。
-  - 確認 `finally` 清除雲端暫存物件無殘留、`.runtime/prepared/<job_id>/` 已清空、且 `publish_history` 正確記錄指紋與 `repost_seq`。
+- **補齊 2027 全年台灣場次日曆（`config/events_calendar.yaml`）**：
+  - 2027 目前僅收錄 `FF48`；補齊 CWT / CWT-T / CWT-K / PF / CCF 2027 已知場次，維持既有 `days: {1: "YYYY-MM-DD"}` schema 與 `exif_max_day_diff: 1` 驗證。
+- **Playwright Profile 鎖檔／孤兒進程偵測自癒**：
+  - 僅檢查專案專用 `.runtime/browser_profile/`（`ps -ww` + macOS `/private/*` 正規化，**絕不觸碰個人 Chrome**）。
+  - 啟動前遇已無存活進程之 `SingletonLock` / `SingletonSocket` 鎖檔時安全清理並記錄警告。
+- **IG UI Selector 唯讀巡檢（`darui health check-selectors`）**：
+  - 以無頭模式唯讀檢測 `config/ig_selectors.yaml` 在 EN / ZH-TW / JA 語系下的關鍵側欄與 Modal selector（**0 寫入、0 點擊發文**）。
+  - 結果同步顯示於 TUI `[H]` Health 視圖（含漂移警告燈號）。
+- **TUI 批量錯開排程**：
+  - 對同 Coser 多批次提供起始時間＋等距小時數試算，逐批帶入既有手動確認發佈時間彈窗（不跳過人工核可）。
 - **預計觸及檔案**：
-  - `src/darui/storage/temp_storage.py`
-  - `config/settings.example.yaml`
+  - `config/events_calendar.yaml`
+  - `src/darui/execution/browser_adapter.py`
   - `src/darui/cli.py`
   - `src/darui/tui/app.py`
-  - `tests/unit/test_temp_storage.py`
+  - 對應單元／整合測試
+
+---
+
+## `[v0.6.1]` Hotfix：`media_inbox/` 照片目錄最多支援四層目錄（P0・Completed）
+
+> 現行 `discover_inbox_batches()` 寫死僅掃描 2 層目錄（Depth 1–2），第 3 層起直接收入 `depth_exceeded_ignored`。本 Hotfix 放寬為 **最多 4 層**（Depth 1–4），符合實務階層式收件整理習慣。
+
+```text
+  media_inbox/
+  └─ L1: 2026/                    (Depth 1：可放共用的 batch_meta.yaml)
+     └─ L2: FF47/                 (Depth 2：逐層繼承覆蓋 L1)
+        └─ L3: Day1/              (Depth 3：逐層繼承覆蓋 L1–L2)
+           └─ L4: CoserA/         (Depth 4：支援掃描成 batch，逐層繼承 L1–L3)
+              ├─ 01.jpg ... 20.jpg
+              └─ L5: extra/       (Depth >= 5：收入 depth_exceeded_ignored)
+```
+
+- **背景與目標**：
+  - 將 `src/darui/core/inbox_scanner.py` 的硬編碼兩層迴圈重構為遞迴掃描，上限由 `2` 提升至 `MAX_SCAN_DEPTH = 4`（第 5 層起才列入 `depth_exceeded_ignored`）。
+- **設計要點**：
+  - **`MAX_SCAN_DEPTH = 4`**：統一控管掃描與 `_collect_depth_exceeded_files()` 的邊界條件。
+  - **`batch_id` 與草稿相容**：維持使用相對 `media_inbox/` 之 POSIX 路徑（如 `2026/FF47/Day1/CoserA`）；草稿檔名仍以 `sha256(batch_id)[:12].json` 計算，避免多層斜線衝突。
+  - **`batch_meta.yaml` 逐層繼承**：依目錄由淺到深合併覆蓋（`L1 < L2 < L3 < L4`），維持 64 KB 上限與 Pydantic `extra="forbid"` 校驗。
+  - **提示萃取與安全護欄**：`extract_query_tokens()` 與日期／活動提示萃取對齊沿途父層與葉層資料夾名稱；維持唯讀、`0o600` 與 symlink 逃逸防護（`_is_inside_root`）。
+- **預計觸及檔案**：
+  - `src/darui/core/inbox_scanner.py`
+  - `tests/unit/test_inbox_scanner.py`
+  - `README.md`
+  - `docs/01_spec.md`
+  - `docs/06_execution_flow.md`
+
+---
+
+## `[v0.6.0]` 純 Playwright 無頭瀏覽器重構（Completed @ `auto/dev@8534316`）
+
+> 取消官方 Graph API `v22.0` 與 R2/S3 雲端暫存，大幅降低外部帳號申請、圖床成本與 Token 續期維運複雜度。
+
+```text
+  首次有頭登入: darui browser login (headless=False)
+        │
+        ▼
+  .runtime/browser_profile/ (0o700, Playwright Persistent Context)
+        │
+        ▼ 後續全部 headless=True
+  stage_job → confirm_job (BEGIN IMMEDIATE 原子核銷) → worker run-due
+        │
+        ▼
+  prepare_media() → InstagramBrowserAdapter (config/ig_selectors.yaml)
+        ├─ 成功 → PUBLISHED / SCHEDULED_ON_IG → publish_history
+        ├─ 登入/2FA/CAPTCHA → 截圖存 .runtime/screenshots/ → PAUSED_AUTH_REQUIRED
+        └─ finally → 清空 .runtime/prepared/<job_id>/
+```
+
+- **已移除模組與指令**：
+  - 刪除 `src/darui/execution/ig_graph_client.py`、`src/darui/storage/temp_storage.py`、`src/darui/execution/cdp_adapter.py` 及對應舊測試。
+  - SQLite 移除 `media_staging_log` 表；`launchd` 移除 `token-refresh` plist（僅保留 `worker` 300s 排程）。
+  - CLI 移除 `darui auth`、`darui storage` 子指令與 `--token-path` / `--allow-cdp-fallback` 參數。
+  - `DomainGuard` 移除 `graph.instagram.com` / `graph.facebook.com`，僅保留 `www.instagram.com`、`i.instagram.com` 與 Wiki / Bangumi。
+- **新增與重構項目**：
+  - 新增 `src/darui/execution/browser_adapter.py`（`InstagramBrowserAdapter`：`publish_post`、`schedule_native_post`、`interactive_login`、`check_session_health`）。
+  - CLI 新增 `darui browser login` 與 `darui browser status [--live]`；`confirm` 與 `worker run-due` 支援 `--headed` 除錯。
+  - `config/settings.example.yaml` 與 `src/darui/core/settings.py` 改為 `browser:`（`headless`, `profile_dir`, `action_timeout_ms`, `search_timeout_ms`, `timezone`, `viewport_*`）與 `execution.max_retries`。
+  - IG 搜尋漏斗精簡為 2 層（L1 `known_handles` → L2 `PlaywrightIgBrowserBackend`：`browser_xhr` / `browser_dom`）。
+  - TUI `[H]` Health 視圖改顯示 Playwright 設定檔狀態、`ig_selectors.yaml` 探測與 `launchd` Worker plist。
+- **驗證結果**：
+  - `.venv/bin/pytest -q --tb=short`：**`221 passed in 18.33s`**
+  - `.venv/bin/python tools/run_stage4.py`：**`Exit 0`**（0 Secrets / 0 Critical-High-Medium）
+  - `src/` 舊符號掃描：`CLEAN_SRC`（0 殘留）；淨刪 **6,289 行**程式碼（`33 files changed, +1934 / -8223`）。
+
+---
+
+## `[v0.5.0]` R2 / S3 正式 `TempMediaStorage`、`darui auth init` 與 Graph API `v22.0`（Superseded @ `e1739d7`）
+
+- 曾於 `auto/dev@0ffd717`（功能 commit `e1739d7`）完成純 Python AWS SigV4 `S3CompatibleStorage`、`darui auth init`、`darui storage cleanup-orphans` 與嚴格 `config/settings.yaml` Loader（當時 `288 passed`、Stage 4 `Exit 0`）。
+- 隨後依「取消官方 API 串接、改採無頭瀏覽器執行」之架構決策，於 **`v0.6.0`**（`auto/dev@8534316`）完整取代並移除官方 API 與雲端暫存層，僅保留嚴格 `config/settings.yaml` Loader（改為 `BrowserSettings`）。
 
 ---
 
@@ -131,12 +219,11 @@
 
 - **核心與安全基準（`v0.4.0`）**：
   - Pydantic v2 `strict=True, extra="forbid"`、Jinja2 Sandbox 文案範本、`events_calendar.yaml` 與 EXIF 誤差驗證、GPS 脫敏與白底 sRGB JPEG `<= 8 MiB` 轉檔。
-  - `CompositeSearchProvider`：IG 3 層漏斗（L1 `known_handles.local.yaml` `0o600+flock` → L2 Business Discovery 預設關閉 → L3 CDP XHR/DOM）＋併發 Bangumi / Wikipedia / Moegirl（5s Fail-Soft、300ms Debounce）。
-  - SQLite `.runtime/darui.db`（`0o600`, WAL, FK=ON）、兩階段一次性 `confirm_token`（32B CSPRNG / SHA-256 / TTL `900s`）、`BEGIN IMMEDIATE` 原子核銷與搶鎖、Graph API `v22.0` 主軌 + CDP `:9222` 補位預設關閉、`launchd` 排程與 Docker 非 root `/healthz` 探針。
+  - SQLite `.runtime/darui.db`（`0o600`, WAL, FK=ON）、兩階段一次性 `confirm_token`（32B CSPRNG / SHA-256 / TTL `900s`）、`BEGIN IMMEDIATE` 原子核銷與搶鎖、`launchd` 排程與 Docker 非 root `/healthz` 探針。
   - 閘門驗證：全量覆蓋率 **`94%`**、10 大核心模組 `>= 95%`、`AC 39/39`、`EC 62/62`、Stage 3B `Exit 0`、Stage 4 `Exit 0`（0 Secrets / 0 Critical-High-Medium）。
 - **`v0.4.0` 後最新 `main` 強化（`6d1a63b` → `46692b4`）**：
   1. SQLite Schema 自動初始化（TUI、`stage_job`、`worker` 查詢前確保建表）。
   2. 表單編輯與選擇建議即時存草稿，並支援 `Ctrl+S` 顯式存檔。
-  3. 排程、發佈與 Token 到期時間統一以 `UTC+8` 顯示。
+  3. 排程、發佈時間統一以 `UTC+8` 顯示。
   4. `stage` 進佇列前強制彈出「手動確認發佈時間」視窗（`[P]`）。
   5. 補齊 TUI `[A]` 與 CLI `darui confirm <job_id> <confirm_token>` 原子核可入口。

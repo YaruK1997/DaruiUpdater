@@ -10,13 +10,10 @@ from pathlib import Path
 from typing import Any
 
 WORKER_LABEL = "com.daruiupdater.worker"
-TOKEN_REFRESH_LABEL = "com.daruiupdater.token-refresh"
 
 WORKER_PLIST_FILENAME = f"{WORKER_LABEL}.plist"
-TOKEN_REFRESH_PLIST_FILENAME = f"{TOKEN_REFRESH_LABEL}.plist"
 
 WORKER_INTERVAL_SECONDS = 300
-TOKEN_REFRESH_INTERVAL_SECONDS = 30 * 86_400
 
 DEFAULT_LAUNCH_AGENTS_DIR = Path.home() / "Library" / "LaunchAgents"
 PLIST_FILE_MODE = 0o644
@@ -56,36 +53,6 @@ def build_worker_plist(
     }
 
 
-def build_token_refresh_plist(
-    *,
-    project_root: Path | None = None,
-    log_dir: Path | None = None,
-    python_executable: str | None = None,
-    interval_seconds: int = TOKEN_REFRESH_INTERVAL_SECONDS,
-    run_at_load: bool = False,
-) -> dict[str, Any]:
-    """Build plist dictionary for ``com.daruiupdater.token-refresh`` (30-day interval)."""
-    if interval_seconds <= 0:
-        raise ValueError(f"interval_seconds must be positive, got {interval_seconds!r}.")
-    root = (Path(project_root) if project_root is not None else Path.cwd()).resolve()
-    logs = _resolve_log_dir(root, log_dir)
-    return {
-        "Label": TOKEN_REFRESH_LABEL,
-        "ProgramArguments": [
-            _resolve_python(python_executable),
-            "-m",
-            "darui.cli",
-            "auth",
-            "refresh-token",
-        ],
-        "WorkingDirectory": str(root),
-        "StartInterval": int(interval_seconds),
-        "RunAtLoad": bool(run_at_load),
-        "StandardOutPath": str(logs / "launchd_token_refresh.out.log"),
-        "StandardErrorPath": str(logs / "launchd_token_refresh.err.log"),
-    }
-
-
 def render_plist_xml(plist_data: dict[str, Any]) -> bytes:
     """Serialize a plist dictionary to safe XML bytes via ``plistlib``."""
     return plistlib.dumps(plist_data, fmt=plistlib.FMT_XML, sort_keys=True)
@@ -120,7 +87,7 @@ def install_launchd_plists(
     log_dir: Path | None = None,
     python_executable: str | None = None,
 ) -> list[Path]:
-    """Explicitly write worker and token-refresh launchd plists and create log directory."""
+    """Explicitly write the worker launchd plist and create log directory."""
     root = (Path(project_root) if project_root is not None else Path.cwd()).resolve()
     logs = _resolve_log_dir(root, log_dir)
     agents_dir = (
@@ -135,15 +102,6 @@ def install_launchd_plists(
         log_dir=logs,
         python_executable=python_executable,
     )
-    refresh_plist = build_token_refresh_plist(
-        project_root=root,
-        log_dir=logs,
-        python_executable=python_executable,
-    )
-
     worker_path = agents_dir / WORKER_PLIST_FILENAME
-    refresh_path = agents_dir / TOKEN_REFRESH_PLIST_FILENAME
-
     _write_file_atomic(worker_path, render_plist_xml(worker_plist))
-    _write_file_atomic(refresh_path, render_plist_xml(refresh_plist))
-    return [worker_path, refresh_path]
+    return [worker_path]

@@ -386,7 +386,7 @@ def test_ec49_nfr04_tightens_loose_permissions_and_reports_error(tmp_path: Path)
 def test_compute_payload_sha256_canonical_and_deterministic() -> None:
     """§1.5: payload_sha256 matches canonical sorted compact JSON SHA-256."""
     payload = _sample_payload()
-    options = ExecutionOptions(dry_run=False, execution_mode="official_api")
+    options = ExecutionOptions(dry_run=False, execution_mode="headless_browser")
     expected_obj = {
         "payload": payload.model_dump(mode="json"),
         "options": options.model_dump(mode="json"),
@@ -397,7 +397,7 @@ def test_compute_payload_sha256_canonical_and_deterministic() -> None:
     assert compute_payload_sha256(payload, options) == hashlib.sha256(expected_bytes).hexdigest()
 
     # Changing options changes the hash
-    alt_options = ExecutionOptions(dry_run=True, execution_mode="official_api")
+    alt_options = ExecutionOptions(dry_run=True, execution_mode="headless_browser")
     assert compute_payload_sha256(payload, alt_options) != compute_payload_sha256(payload, options)
 
 

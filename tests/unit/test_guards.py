@@ -47,7 +47,7 @@ def test_domain_guard_rejects_subdomain_spoofing() -> None:
     """FR-09: Exact domain matching rejects wildcard subdomains."""
     guard = DomainGuard()
     with pytest.raises(DaruiError) as exc_info:
-        guard.check("https://evil.graph.instagram.com/me")
+        guard.check("https://evil.www.instagram.com/me")
     assert exc_info.value.code == "DOMAIN_NOT_ALLOWED"
 
 
@@ -56,11 +56,11 @@ def test_ac35_ec52_domain_guard_rejects_credentials_http_and_evil_domain() -> No
     guard = DomainGuard()
 
     with pytest.raises(DaruiError) as exc_cred:
-        guard.check("https://user:pass@graph.instagram.com/me")
+        guard.check("https://user:pass@www.instagram.com/me")
     assert exc_cred.value.code == "URL_CREDENTIAL_FORBIDDEN"
 
     with pytest.raises(DaruiError) as exc_scheme:
-        guard.check("http://graph.instagram.com/me")
+        guard.check("http://www.instagram.com/me")
     assert exc_scheme.value.code == "INSECURE_SCHEME_FORBIDDEN"
 
     with pytest.raises(DaruiError) as exc_domain:
@@ -80,7 +80,7 @@ def test_ec50_domain_guard_rejects_empty_or_malformed_url(bad_url: str) -> None:
 def test_ec51_domain_guard_rejects_url_over_2048_chars() -> None:
     """EC-51: URL exceeding 2048 chars raises URL_TOO_LONG."""
     guard = DomainGuard()
-    long_url = "https://graph.instagram.com/" + ("a" * MAX_URL_LENGTH)
+    long_url = "https://www.instagram.com/" + ("a" * MAX_URL_LENGTH)
     with pytest.raises(DaruiError) as exc_info:
         guard.check(long_url)
     assert exc_info.value.code == "URL_TOO_LONG"
@@ -213,3 +213,23 @@ def test_secret_redaction_filter_masks_bearer_and_query_tokens() -> None:
     assert "TOK_ARGS_789" not in record.getMessage()
     assert "TOK_ARG_ABC" not in record.getMessage()
     assert record.args == ()
+
+
+def test_redact_secrets_masks_sigv4_headers_and_presigned_query() -> None:
+    """v0.5.0: redact_secrets masks AWS SigV4 Authorization header and presigned query params."""
+    fake_cred = "R2TESTACCESSKEY01"
+    fake_sig = "deadbeef" * 8
+    raw = (
+        f"Authorization: AWS4-HMAC-SHA256 Credential={fake_cred}/20261228/auto/s3/aws4_request, "
+        f"SignedHeaders=host;x-amz-date, Signature={fake_sig} "
+        f"URL https://acct.r2.cloudflarestorage.com/bucket/job/00.jpg"
+        f"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={fake_cred}%2F20261228"
+        f"&X-Amz-Signature={fake_sig}"
+    )
+    redacted = redact_secrets(raw)
+    assert fake_cred not in redacted
+    assert fake_sig not in redacted
+    assert "Credential=[REDACTED]" in redacted
+    assert "Signature=[REDACTED]" in redacted
+    assert "X-Amz-Credential=[REDACTED]" in redacted
+    assert "X-Amz-Signature=[REDACTED]" in redacted

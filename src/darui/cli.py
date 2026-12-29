@@ -1,9 +1,10 @@
-"""Command-line entry point for DaruiUpdater (FR-08)."""
+"""Command-line entry point for DaruiUpdater (headless browser mode, FR-08)."""
 
 from __future__ import annotations
 
-import asyncio
 import argparse
+import asyncio
+import inspect
 import json
 import sys
 from collections.abc import Sequence
@@ -13,15 +14,11 @@ from typing import Any
 from darui.core.guards import redact_secrets
 from darui.core.inbox_scanner import discover_inbox_batches
 from darui.core.schemas import DaruiError, DaruiValidationError, PostPayload
+from darui.core.settings import DEFAULT_SETTINGS_PATH, DaruiSettings, load_settings
 from darui.core.templates import DEFAULT_TEMPLATES_DIR, render_caption
 from darui.core.verifier import DEFAULT_CALENDAR_PATH, verify_post
-from darui.execution.ig_graph_client import (
-    DEFAULT_REFRESH_THRESHOLD_DAYS,
-    DEFAULT_TOKEN_PATH,
-    IgGraphClient,
-    refresh_token,
-)
-from darui.execution.router import DEFAULT_RUNTIME_ROOT, confirm_job
+from darui.execution.browser_adapter import InstagramBrowserAdapter
+from darui.execution.router import confirm_job
 from darui.scheduler.launchd import install_launchd_plists
 from darui.scheduler.service import run_due_jobs
 from darui.storage.db import DEFAULT_DB_PATH, init_db
@@ -34,7 +31,7 @@ def _print_json(data: dict[str, Any]) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="darui",
-        description="Deterministic CLI/TUI tool for cosplay event Instagram posting.",
+        description="Deterministic CLI/TUI tool for cosplay event Instagram posting (Playwright headless).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -59,43 +56,57 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_confirm.add_argument("job_id", type=str)
     p_confirm.add_argument("confirm_token", type=str)
-    p_confirm.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
-    p_confirm.add_argument("--runtime-dir", type=Path, default=DEFAULT_RUNTIME_ROOT)
+    p_confirm.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_confirm.add_argument("--db-path", type=Path, default=None)
+    p_confirm.add_argument("--runtime-dir", type=Path, default=None)
     p_confirm.add_argument("--inbox-dir", type=Path, default=None)
-    p_confirm.add_argument("--templates-dir", type=Path, default=DEFAULT_TEMPLATES_DIR)
-    p_confirm.add_argument("--token-path", type=Path, default=DEFAULT_TOKEN_PATH)
-    p_confirm.add_argument("--allow-cdp-fallback", action="store_true")
+    p_confirm.add_argument("--templates-dir", type=Path, default=None)
+    p_confirm.add_argument("--profile-dir", type=Path, default=None)
+    p_confirm.add_argument("--headed", action="store_true", help="Run browser visibly for debugging.")
 
     # worker run-due
     p_worker = subparsers.add_parser("worker", help="Background worker commands.")
     worker_sub = p_worker.add_subparsers(dest="worker_command", required=True)
     p_run_due = worker_sub.add_parser("run-due", help="Claim and execute due local_queue jobs.")
-    p_run_due.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
-    p_run_due.add_argument("--runtime-dir", type=Path, default=DEFAULT_RUNTIME_ROOT)
+    p_run_due.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_run_due.add_argument("--db-path", type=Path, default=None)
+    p_run_due.add_argument("--runtime-dir", type=Path, default=None)
     p_run_due.add_argument("--inbox-dir", type=Path, default=None)
-    p_run_due.add_argument("--templates-dir", type=Path, default=DEFAULT_TEMPLATES_DIR)
-    p_run_due.add_argument("--token-path", type=Path, default=DEFAULT_TOKEN_PATH)
-    p_run_due.add_argument("--allow-cdp-fallback", action="store_true")
+    p_run_due.add_argument("--templates-dir", type=Path, default=None)
+    p_run_due.add_argument("--profile-dir", type=Path, default=None)
+    p_run_due.add_argument("--headed", action="store_true", help="Run browser visibly for debugging.")
     p_run_due.add_argument("--limit", type=int, default=50)
 
-    # auth refresh-token
-    p_auth = subparsers.add_parser("auth", help="Instagram token lifecycle commands.")
-    auth_sub = p_auth.add_subparsers(dest="auth_command", required=True)
-    p_refresh = auth_sub.add_parser("refresh-token", help="Refresh long-lived IG access token.")
-    p_refresh.add_argument("--force", action="store_true")
-    p_refresh.add_argument("--token-path", type=Path, default=DEFAULT_TOKEN_PATH)
-    p_refresh.add_argument("--threshold-days", type=int, default=DEFAULT_REFRESH_THRESHOLD_DAYS)
+    # browser login / status
+    p_browser = subparsers.add_parser("browser", help="Playwright persistent browser session commands.")
+    browser_sub = p_browser.add_subparsers(dest="browser_command", required=True)
+    p_login = browser_sub.add_parser(
+        "login",
+        help="Open a visible browser window to manually log into Instagram and save session.",
+    )
+    p_login.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_login.add_argument("--profile-dir", type=Path, default=None)
+    p_login.add_argument("--timeout-seconds", type=int, default=300)
+
+    p_status = browser_sub.add_parser(
+        "status",
+        help="Check Playwright browser profile existence and optional live login state.",
+    )
+    p_status.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
+    p_status.add_argument("--profile-dir", type=Path, default=None)
+    p_status.add_argument("--live", action="store_true", help="Probe instagram.com headlessly.")
 
     # launchd install
     p_launchd = subparsers.add_parser("launchd", help="macOS launchd plist management.")
     launchd_sub = p_launchd.add_subparsers(dest="launchd_command", required=True)
-    p_install = launchd_sub.add_parser("install", help="Install launchd plists into LaunchAgents.")
+    p_install = launchd_sub.add_parser("install", help="Install worker launchd plist into LaunchAgents.")
     p_install.add_argument("--launch-agents-dir", type=Path, default=None)
     p_install.add_argument("--project-root", type=Path, default=None)
     p_install.add_argument("--log-dir", type=Path, default=None)
 
     # tui
-    subparsers.add_parser("tui", help="Launch interactive Textual TUI.")
+    p_tui = subparsers.add_parser("tui", help="Launch interactive Textual TUI.")
+    p_tui.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS_PATH)
 
     # health-serve
     p_health = subparsers.add_parser("health-serve", help="Serve HTTP /healthz readiness probe.")
@@ -103,6 +114,56 @@ def _build_parser() -> argparse.ArgumentParser:
     p_health.add_argument("--port", type=int, default=8080)
 
     return parser
+
+
+def _resolve_runtime_and_db(
+    args: argparse.Namespace,
+    settings: DaruiSettings,
+) -> tuple[Path, Path]:
+    runtime_dir = (
+        Path(args.runtime_dir)
+        if getattr(args, "runtime_dir", None) is not None
+        else Path(settings.paths.runtime_dir)
+    )
+    db_path = (
+        Path(args.db_path)
+        if getattr(args, "db_path", None) is not None
+        else (runtime_dir / "darui.db")
+    )
+    return runtime_dir, db_path
+
+
+def _build_browser_adapter(
+    settings: DaruiSettings,
+    *,
+    runtime_dir: Path,
+    profile_dir: Path | None = None,
+    headed: bool = False,
+) -> InstagramBrowserAdapter:
+    resolved_profile = (
+        Path(profile_dir)
+        if profile_dir is not None
+        else Path(settings.browser.profile_dir)
+    )
+    return InstagramBrowserAdapter(
+        profile_dir=resolved_profile,
+        headless=False if headed else settings.browser.headless,
+        selectors_path=settings.paths.selectors_path,
+        runtime_dir=runtime_dir,
+        timezone_name=settings.browser.timezone,
+        action_timeout_ms=settings.browser.action_timeout_ms,
+        viewport_width=settings.browser.viewport_width,
+        viewport_height=settings.browser.viewport_height,
+    )
+
+
+def _scrub_confirm_token(message: str, confirm_token: str | None) -> str:
+    safe = redact_secrets(message)
+    if isinstance(confirm_token, str):
+        stripped = confirm_token.strip()
+        if stripped:
+            safe = safe.replace(stripped, "[REDACTED]")
+    return safe
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -175,25 +236,28 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_worker_run_due(args: argparse.Namespace) -> int:
-    init_db(args.db_path)
-
-    graph_client: IgGraphClient | None = None
-    if Path(args.token_path).is_file():
-        try:
-            graph_client = IgGraphClient.from_token_file(args.token_path)
-        except DaruiError as exc:
-            sys.stderr.write(
-                f"WARNING: unable to load IG token ({exc.code}): {redact_secrets(exc.message)}\n"
-            )
+    settings = load_settings(args.settings)
+    runtime_dir, db_path = _resolve_runtime_and_db(args, settings)
+    templates_dir = (
+        Path(args.templates_dir)
+        if args.templates_dir is not None
+        else Path(settings.paths.templates_dir)
+    )
+    init_db(db_path)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=bool(args.headed),
+    )
 
     run_report = asyncio.run(
         run_due_jobs(
-            db_path=args.db_path,
-            graph_client=graph_client,
-            allow_cdp_fallback=args.allow_cdp_fallback,
-            runtime_root=args.runtime_dir,
+            db_path=db_path,
+            browser_adapter=adapter,
+            runtime_root=runtime_dir,
             inbox_root=args.inbox_dir,
-            templates_dir=args.templates_dir,
+            templates_dir=templates_dir,
             limit=args.limit,
         )
     )
@@ -216,70 +280,36 @@ def _cmd_worker_run_due(args: argparse.Namespace) -> int:
     return run_report.exit_code
 
 
-def _scrub_token_file_secrets(message: str, token_path: Path) -> str:
-    safe = redact_secrets(message)
-    if token_path.is_file():
-        try:
-            raw = json.loads(token_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return safe
-        if isinstance(raw, dict):
-            for key in ("access_token", "fb_graph_token"):
-                secret = raw.get(key)
-                if isinstance(secret, str) and secret.strip():
-                    safe = safe.replace(secret.strip(), "[REDACTED]")
-    return safe
-
-
-def _scrub_cli_secrets(
-    message: str,
-    *,
-    token_path: Path | None = None,
-    confirm_token: str | None = None,
-) -> str:
-    safe = _scrub_token_file_secrets(message, token_path) if token_path is not None else redact_secrets(message)
-    if isinstance(confirm_token, str):
-        stripped = confirm_token.strip()
-        if stripped:
-            safe = safe.replace(stripped, "[REDACTED]")
-    return safe
-
-
 def _cmd_confirm(args: argparse.Namespace) -> int:
-    init_db(args.db_path)
-
-    token_path = Path(args.token_path)
-    graph_client: IgGraphClient | None = None
-    if token_path.is_file():
-        try:
-            graph_client = IgGraphClient.from_token_file(token_path)
-        except DaruiError as exc:
-            safe_warn = _scrub_cli_secrets(
-                exc.message,
-                token_path=token_path,
-                confirm_token=args.confirm_token,
-            )
-            sys.stderr.write(f"WARNING: unable to load IG token ({exc.code}): {safe_warn}\n")
+    settings = load_settings(args.settings)
+    runtime_dir, db_path = _resolve_runtime_and_db(args, settings)
+    templates_dir = (
+        Path(args.templates_dir)
+        if args.templates_dir is not None
+        else Path(settings.paths.templates_dir)
+    )
+    init_db(db_path)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=bool(args.headed),
+    )
 
     try:
         result = asyncio.run(
             confirm_job(
                 args.job_id,
                 args.confirm_token,
-                db_path=args.db_path,
-                graph_client=graph_client,
-                allow_cdp_fallback=args.allow_cdp_fallback,
-                runtime_root=args.runtime_dir,
+                db_path=db_path,
+                browser_adapter=adapter,
+                runtime_root=runtime_dir,
                 inbox_root=args.inbox_dir,
-                templates_dir=args.templates_dir,
+                templates_dir=templates_dir,
             )
         )
     except DaruiError as exc:
-        safe_msg = _scrub_cli_secrets(
-            exc.message,
-            token_path=token_path,
-            confirm_token=args.confirm_token,
-        )
+        safe_msg = _scrub_confirm_token(exc.message, args.confirm_token)
         sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
         return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
 
@@ -300,27 +330,46 @@ def _cmd_confirm(args: argparse.Namespace) -> int:
     return 1
 
 
-def _cmd_auth_refresh_token(args: argparse.Namespace) -> int:
-    try:
-        updated = asyncio.run(
-            refresh_token(
-                token_path=args.token_path,
-                force=args.force,
-                threshold_days=args.threshold_days,
-            )
-        )
-    except DaruiError as exc:
-        safe_msg = _scrub_token_file_secrets(exc.message, Path(args.token_path))
-        sys.stderr.write(f"ERROR ({exc.code}): {safe_msg}\n")
-        return 2 if exc.code == "PAUSED_AUTH_REQUIRED" else 1
+def _cmd_browser_login(args: argparse.Namespace) -> int:
+    settings = load_settings(args.settings)
+    runtime_dir = Path(settings.paths.runtime_dir)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=True,
+    )
+    result = asyncio.run(adapter.interactive_login(timeout_seconds=int(args.timeout_seconds)))
     _print_json(
         {
-            "status": "ok",
-            "ig_user_id": updated.ig_user_id,
-            "expires_at_utc": updated.expires_at_utc,
+            "status": "ok" if result.ok else "timeout",
+            "profile_dir": str(result.profile_dir),
+            "message": result.message,
         }
     )
-    return 0
+    return 0 if result.ok else 1
+
+
+def _cmd_browser_status(args: argparse.Namespace) -> int:
+    settings = load_settings(args.settings)
+    runtime_dir = Path(settings.paths.runtime_dir)
+    adapter = _build_browser_adapter(
+        settings,
+        runtime_dir=runtime_dir,
+        profile_dir=args.profile_dir,
+        headed=False,
+    )
+    health = asyncio.run(adapter.check_session_health(probe_live=bool(args.live)))
+    _print_json(
+        {
+            "ok": health.ok,
+            "profile_exists": health.profile_exists,
+            "logged_in": health.logged_in,
+            "profile_dir": str(health.profile_dir),
+            "detail": health.detail,
+        }
+    )
+    return 0 if health.ok else 2
 
 
 def _cmd_launchd_install(args: argparse.Namespace) -> int:
@@ -333,13 +382,20 @@ def _cmd_launchd_install(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_tui() -> int:
+def _cmd_tui(args: argparse.Namespace) -> int:
     try:
         from darui.tui.app import run_tui  # type: ignore[import-not-found]
     except ImportError as exc:
         sys.stderr.write(f"ERROR: TUI module is not available: {exc}\n")
         return 1
-    run_tui()
+    settings = load_settings(args.settings)
+    sig = inspect.signature(run_tui)
+    if "settings" in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    ):
+        run_tui(settings=settings)
+    else:
+        run_tui()
     return 0
 
 
@@ -356,12 +412,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_confirm(args)
         if args.command == "worker" and args.worker_command == "run-due":
             return _cmd_worker_run_due(args)
-        if args.command == "auth" and args.auth_command == "refresh-token":
-            return _cmd_auth_refresh_token(args)
+        if args.command == "browser" and args.browser_command == "login":
+            return _cmd_browser_login(args)
+        if args.command == "browser" and args.browser_command == "status":
+            return _cmd_browser_status(args)
         if args.command == "launchd" and args.launchd_command == "install":
             return _cmd_launchd_install(args)
         if args.command == "tui":
-            return _cmd_tui()
+            return _cmd_tui(args)
         if args.command == "health-serve":
             from darui.health import serve_health
 

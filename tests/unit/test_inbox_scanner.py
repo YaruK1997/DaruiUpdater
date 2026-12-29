@@ -21,10 +21,12 @@ from PIL.TiffImagePlugin import IFDRational
 
 from darui.core.inbox_scanner import (
     MAX_BATCH_META_BYTES,
+    MAX_SCAN_DEPTH,
     InboxBatch,
     ScanReport,
     compute_batch_fingerprint,
     discover_inbox_batches,
+    draft_path_for_batch,
     extract_query_tokens,
     load_batch_meta,
     merge_batch_fields,
@@ -234,7 +236,7 @@ def test_ac05_ec03_unknown_meta_key_blocks_batch_and_raises_on_direct_load(tmp_p
 
 
 def test_ec01_empty_batches_and_root_and_depth_ignored(tmp_path: Path) -> None:
-    """EC-01 & FR-01: Empty dirs, root files, depth>=3 ignored; dual-level subdir+grandchild both discovered."""
+    """EC-01 & v0.6.1: Empty dirs, root files, depth>=5 ignored; dual-level subdir+grandchild both discovered."""
     inbox = tmp_path / "media_inbox"
     inbox.mkdir()
     (inbox / "stray.jpg").write_bytes(b"root-file")
@@ -248,15 +250,15 @@ def test_ec01_empty_batches_and_root_and_depth_ignored(tmp_path: Path) -> None:
     _make_jpeg(inbox / "乙醚" / "parent.jpg")
     _make_jpeg(inbox / "乙醚" / "1" / "child.jpg")
 
-    # Depth >= 3 ignored
-    deep_img = _make_jpeg(inbox / "乙醚" / "1" / "too_deep" / "nested" / "deep.jpg")
+    # Depth >= 5 ignored (v0.6.1 supports up to 4 directory levels)
+    deep_img = _make_jpeg(inbox / "乙醚" / "1" / "d3" / "d4" / "too_deep" / "deep.jpg")
 
     report = discover_inbox_batches(inbox)
     ids = [b.batch_id for b in report.batches]
     assert ids == ["乙醚", "乙醚/1"]
     assert [p.name for p in report.root_files_ignored] == ["stray.jpg"]
     assert report.depth_exceeded_ignored == [deep_img.resolve()]
-    assert sorted(report.empty_batches) == ["container/empty_gc", "empty_sub"]
+    assert sorted(report.empty_batches) == ["container/empty_gc", "empty_sub", "乙醚/1/d3/d4"]
 
 
 def test_ec02_ec03_meta_file_limits_and_yaml_errors(tmp_path: Path) -> None:
@@ -568,12 +570,108 @@ def test_scanner_defensive_paths_symlinks_calendar_db_draft_and_permissions(
         assert any(e["code"] == "MEDIA_PERMISSION_DENIED" for e in by_dir_err["b1"].errors)
         assert any(e["code"] == "SCAN_MEDIA_MISSING" for e in by_dir_err["b2"].errors)
 
-    # Depth-3 directory with escaping symlink is ignored safely
-    d3_inbox = tmp_path / "d3_inbox"
-    d3_dir = d3_inbox / "a" / "b" / "c"
-    d3_dir.mkdir(parents=True)
-    (d3_dir / "esc.jpg").symlink_to(outside)
-    (d3_dir / ".hidden.jpg").write_bytes(b"h")
-    _make_jpeg(d3_inbox / "a" / "b" / "valid.jpg")
-    r_d3 = discover_inbox_batches(d3_inbox)
-    assert r_d3.depth_exceeded_ignored == []
+    # Depth-5 directory with escaping symlink is ignored safely (v0.6.1 MAX_SCAN_DEPTH=4)
+    d5_inbox = tmp_path / "d5_inbox"
+    d5_dir = d5_inbox / "a" / "b" / "c" / "d" / "e"
+    d5_dir.mkdir(parents=True)
+    (d5_dir / "esc.jpg").symlink_to(outside)
+    (d5_dir / ".hidden.jpg").write_bytes(b"h")
+    _make_jpeg(d5_inbox / "a" / "b" / "c" / "d" / "valid.jpg")
+    r_d5 = discover_inbox_batches(d5_inbox)
+    assert r_d5.depth_exceeded_ignored == []
+
+
+def test_v061_four_level_hierarchy_meta_inheritance_and_depth5_ignored(tmp_path: Path) -> None:
+    """v0.6.1: Support up to 4 levels with L1<L2<L3<L4 meta merge, hints, drafts, and depth>=5 ignored."""
+    assert MAX_SCAN_DEPTH == 4
+    inbox = tmp_path / "media_inbox"
+    drafts_dir = tmp_path / "drafts"
+    drafts_dir.mkdir()
+
+    l1 = inbox / "2026"
+    l2 = l1 / "CWT74"
+    l3 = l2 / "Day1"
+    l4 = l3 / "乙醚"
+    _make_jpeg(l4 / "01.jpg", datetime_original=None)
+    _make_jpeg(l3 / "overview.jpg", datetime_original=None)
+
+    # Empty leaf at depth 4
+    (l2 / "Day2" / "EmptyCoser").mkdir(parents=True)
+
+    # Depth 5 overflow ignored
+    overflow_img = _make_jpeg(l4 / "raw_overflow" / "extra.jpg", datetime_original=None)
+
+    # Meta inheritance L1 < L2 < L3 < L4 (including list override and explicit None)
+    (l1 / "batch_meta.yaml").write_text(
+        yaml.safe_dump(
+            {"year": 2026, "collaborator": "from_l1", "extra_hashtags": ["#L1"]},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    (l2 / "batch_meta.yaml").write_text(
+        yaml.safe_dump(
+            {"month_abbr": "Dec.", "collaborator": "from_l2", "extra_hashtags": ["#L2"]},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    (l3 / "batch_meta.yaml").write_text(
+        yaml.safe_dump(
+            {"day": 12, "collaborator": None, "extra_hashtags": ["#L3"]},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    (l4 / "batch_meta.yaml").write_text(
+        yaml.safe_dump(
+            {"coser_handle": "yite_cos", "extra_hashtags": ["#L4"]},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+
+    # Saved draft works seamlessly with 4-level batch_id containing '/'
+    target_id = "2026/CWT74/Day1/乙醚"
+    draft_path_for_batch(drafts_dir, target_id).write_text(
+        json.dumps({"aspect_ratio": "4:5"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    report = discover_inbox_batches(inbox, drafts_dir=drafts_dir)
+    by_id = {b.batch_id: b for b in report.batches}
+
+    assert set(by_id.keys()) == {"2026/CWT74/Day1", target_id}
+    assert report.depth_exceeded_ignored == [overflow_img.resolve()]
+    assert report.empty_batches == ["2026/CWT74/Day2/EmptyCoser"]
+
+    b4 = by_id[target_id]
+    assert b4.is_blocked is False
+    assert b4.query_tokens == ["乙醚"]
+    assert b4.merged_fields["year"] == 2026
+    assert b4.merged_fields["month_abbr"] == "Dec."
+    assert b4.merged_fields["day"] == 12
+    assert b4.merged_fields["event_code"] == "CWT74"
+    assert b4.merged_fields["day_num"] == 1
+    assert b4.merged_fields["coser_handle"] == "yite_cos"
+    assert b4.merged_fields["collaborator"] is None
+    assert b4.merged_fields["extra_hashtags"] == ["#L4"]
+    assert b4.merged_fields["aspect_ratio"] == "4:5"
+    assert b4.required_prompts == []
+
+    # Invalid parent meta at L2 propagates blocking error down to L4 batch
+    (l2 / "batch_meta.yaml").write_text("bad_unknown: 123\n", encoding="utf-8")
+    blocked_report = discover_inbox_batches(inbox)
+    blocked_by_id = {b.batch_id: b for b in blocked_report.batches}
+    assert blocked_by_id[target_id].is_blocked is True
+    assert any(e["code"] == "UNKNOWN_META_KEY" for e in blocked_by_id[target_id].errors)
+
+    # Pure-digit single-level folder keeps its token
+    digit_inbox = tmp_path / "digit_inbox"
+    _make_jpeg(digit_inbox / "007" / "shot.jpg", datetime_original=None)
+    assert discover_inbox_batches(digit_inbox).batches[0].query_tokens == ["007"]
+
+    # Invalid max_depth rejected cleanly
+    with pytest.raises(DaruiError) as exc_depth:
+        discover_inbox_batches(inbox, max_depth=0)
+    assert exc_depth.value.code == "INVALID_SCAN_DEPTH"
