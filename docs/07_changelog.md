@@ -1,6 +1,48 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
-## `[Unreleased]` — 2026-12-28（`main@46692b4`）
+## `[v0.6.1]` — 2026-12-29（`main@aea0ff8` / `5907c48`）
+
+### 修復與優化 (Hotfix)
+- **`media_inbox/` 照片目錄最多支援四層目錄 (`5907c48`)**：
+  - 將 `src/darui/core/inbox_scanner.py` 之硬編碼兩層迴圈重構為遞迴 `_walk_inbox_dir()`，新增常數 `MAX_SCAN_DEPTH = 4`（Depth `1..4`；Depth `>= 5` 列入 `depth_exceeded_ignored`）。
+  - `merge_batch_fields(..., meta_layers=...)` 支援 `L1 < L2 < L3 < L4` 逐層淺層鍵覆蓋（向後相容既有參數）。
+  - 擴充 `_extract_hints_from_folders()` 與 `_combine_folder_query_tokens()`，自動從多層父資料夾萃取 `event_code` / `day_num` 並濾除多層純數字年份與套組編號。
+  - 新增 `test_v061_four_level_hierarchy_meta_inheritance_and_depth5_ignored` 單元測試，同步更新 `README.md`、`docs/01_spec.md`、`docs/06_execution_flow.md` 與 `docs/08_roadmap_and_plans.md`。
+
+### 驗證結果 (Verification)
+- `.venv/bin/pytest -q --tb=short`：**`224 passed`**
+- `.venv/bin/python tools/run_stage4.py`：**`Exit 0`**（0 Secrets / 0 Critical-High-Medium）
+- 實機掃描驗證：`media_inbox/test_L1/L2/L3/L4` 正確辨識至第 4 層（`empty_batches: ["test_L1/L2/L3/L4"]`）。
+
+---
+
+## `[v0.6.0]` — 2026-12-29（`da34fd0` / `8534316` / `c9790c5`）
+
+### 架構重構 (Refactor)
+- **取消官方 Graph API `v22.0` 與 R2/S3 雲端暫存，全面改採 Playwright 無頭瀏覽器 (`da34fd0`)**：
+  - 新增 `src/darui/execution/browser_adapter.py`（`InstagramBrowserAdapter`：持久化設定檔 `.runtime/browser_profile/` `0o700`、`publish_post` / `schedule_native_post` / `interactive_login` / `check_session_health`）。
+  - 新增 CLI 子指令 `darui browser login` 與 `darui browser status [--live]`；`confirm` 與 `worker run-due` 支援 `--headed` 除錯。
+  - 刪除 `ig_graph_client.py`、`temp_storage.py`、`cdp_adapter.py` 及對應舊測試；SQLite 移除 `media_staging_log` 表；`launchd` 移除 `token-refresh` plist；CLI 移除 `darui auth` / `darui storage`。
+  - `config/settings.example.yaml` 與 `src/darui/core/settings.py` 改為 `browser:` 與精簡 `execution.max_retries`（維持 `extra="forbid", strict=True`）。
+  - IG 搜尋漏斗精簡為 2 層（L1 `known_handles` → L2 `PlaywrightIgBrowserBackend`：`browser_xhr` / `browser_dom`）；TUI `[H]` Health 視圖改顯示 Playwright 設定檔狀態、selectors 與 worker plist。
+  - 淨刪 **6,289 行**程式碼，`src/` 舊模組／符號掃描 `CLEAN_SRC`（0 殘留）。
+
+### 修復 (Fix)
+- **Playwright macOS 雙執行檔 Cookie 隔離與 SPA 渲染等待 (`c9790c5`)**：
+  - 所有 `launch_persistent_context(...)` 呼叫統一指定 `channel="chromium"`（`--headless=new`），解決 `chromium` 與 `chromium_headless_shell` 之間的 macOS Keychain Cookie 解密隔離問題。
+  - 新增 `_has_session_cookie()`：`interactive_login()` 須確認取得非空 `sessionid` Cookie 才關閉視窗回傳成功。
+  - `check_session_health(probe_live=True)` 新增最多 8 秒 SPA hydration 輪詢等待，並將 `'input[name="username"]'` 與 `'div[aria-label="Log In"]'` 納入 `_AUTH_DOM_SELECTORS`。
+
+---
+
+## `[v0.5.0]` — 2026-12-28（`Superseded @ e1739d7`）
+
+- 曾實作純 Python AWS SigV4 `S3CompatibleStorage`、`darui auth init`、`darui storage cleanup-orphans` 與嚴格 `config/settings.yaml` Loader（當時 `288 passed`、Stage 4 `Exit 0`）。
+- 依架構轉向決策已由 **`v0.6.0`** 完整取代並移除官方 API 與雲端暫存層，僅保留嚴格 `config/settings.yaml` Loader。
+
+---
+
+## `[v0.4.0+]` — 2026-12-28（`main@46692b4`）
 
 ### 新增功能 (Features)
 - **TUI 與 CLI 原子核可入口 (`46692b4`)**：

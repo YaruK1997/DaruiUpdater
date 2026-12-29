@@ -2,7 +2,7 @@
 
 Cosplay 攝影活動的本機確定性 Instagram 發文工具（CLI + Textual TUI + Playwright 無頭瀏覽器）。
 
-## 核心架構（`v0.6.0`）
+## 核心架構（`v0.6.1`）
 
 已移除官方 Graph API 與 R2/S3 雲端暫存依賴，全面改以 **Playwright 持久化設定檔無頭瀏覽器**直接操作 Instagram Web：
 
@@ -100,10 +100,11 @@ cp config/known_handles.yaml.example config/known_handles.local.yaml
 .venv/bin/python tools/run_stage4.py
 ```
 
-目前驗證結果（`v0.6.0`・`auto/dev@8534316`）：
-- 全量測試：**`221 passed`**
+目前驗證結果（`v0.6.1`・`main@aea0ff8`）：
+- 全量測試：**`224 passed`**
 - Stage 4 資安閘門：**`Exit 0`**（0 Secrets / 0 Critical-High-Medium）
-- 舊模組／符號掃描（`src/`）：**`0 殘留`**（淨刪 6,289 行）
+- 舊模組／符號掃描（`src/`）：**`0 殘留`**（`v0.6.0` 淨刪 6,289 行）
+- 實機驗證：`darui browser login / status --live` 通過、`media_inbox/` 4 層目錄掃描通過（`test_L1/L2/L3/L4`）
 
 ---
 
