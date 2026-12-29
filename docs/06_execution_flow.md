@@ -1,7 +1,7 @@
-# DaruiUpdater 實際執行流程圖（`v0.6.0` 無頭瀏覽器架構）
+# DaruiUpdater 實際執行流程圖（`v0.6.1` 無頭瀏覽器架構）
 
-> **版本**：`v0.6.0`
-> **執行核心**：Playwright Persistent Context（預設 `headless: true`）
+> **版本**：`v0.6.1`
+> **執行核心**：Playwright Persistent Context（預設 `headless: true`、`channel="chromium"`）
 
 ## 1. 端對端 ASCII 執行流程圖
 

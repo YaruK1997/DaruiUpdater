@@ -16,7 +16,7 @@
 | **`v0.8.0`** | `P2` | Feature：作品／角色標籤組記憶庫（`hashtag_presets.local.yaml`）與 TUI 原圖預覽／首圖排序 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.9.0` |
 | **`v0.7.0`** | **`P1`** | **Feature：IG 多帳號隔離與快速切換（`darui account` + TUI 切換 + 排程任務綁定防誤發）** | **0.5–1 天** | **`ROADMAP`** | 支援多帳號獨立 Profile 與任務級防錯 |
 | **`v0.6.2`** | `P1` | 維運穩定度強化：2027 全年場次日曆、Playwright Profile 鎖檔自癒、Selector 巡檢與批量錯開排程 | 1–1.5 天 | `ROADMAP` | 承接原 `local-agent-up v0.7.3`（對齊無頭瀏覽器架構） |
-| **`v0.6.1`** | **`P0`** | **Hotfix：`media_inbox/` 照片目錄最多支援四層目錄** | **2–4 小時** | **`COMPLETED`** | 遞迴掃描 `MAX_SCAN_DEPTH = 4`、`L1<L2<L3<L4` 繼承 |
+| **`v0.6.1`** | **`P0`** | **Hotfix：`media_inbox/` 照片目錄最多支援四層目錄** | **2–4 小時** | **`COMPLETED`** | `main@aea0ff8`（`MAX_SCAN_DEPTH = 4`、`224 passed`、實機驗證通過） |
 | **`v0.6.0`** | `P0` | 純 Playwright 無頭瀏覽器重構：移除官方 Graph API 與 R2/S3 暫存，新增 `darui browser login/status` | — | **`COMPLETED`** | `auto/dev@8534316`（淨刪 6,289 行、`221 passed`、Stage 4 `Exit 0`） |
 | **`v0.5.0`** | — | R2 / S3 正式 `TempMediaStorage`、`darui auth init`、`settings.yaml` 嚴格載入 | — | `SUPERSEDED` | 曾於 `e1739d7` 完成，已依無頭瀏覽器決策由 `v0.6.0` 取代 |
 | **`v0.4.0+`** | — | 零本地 LLM 確定性 CLI / Textual 4 視圖 TUI / SQLite 原子核可 | — | **`COMPLETED`** | 基準點 `main@46692b4`（覆蓋率 `94%`、Stage 3B/4 `Exit 0`） |
@@ -24,8 +24,8 @@
 ```text
   [v0.6.0 COMPLETED] ─► [v0.6.1 COMPLETED]  ─► [v0.6.2 P1] ─► [v0.7.0 P1 Feat] ─► [v0.8.0 P2 Feat] ─► [v0.9.0 P3]
    Playwright 無頭重構    照片目錄最多 4 層     2027 場次日曆   IG 多帳號切換       標籤組記憶庫         DevTools 排錯
-   auto/dev@8534316      MAX_SCAN_DEPTH = 4   鎖檔自癒+巡檢   獨立 Profile        原圖 QuickLook       Reels / Threads
-   223 passed / Exit 0   逐層繼承 batch_meta   批量錯開排程    任務綁定防誤發      草稿首圖排序         無頭擴充評估
+   auto/dev@8534316      main@aea0ff8         鎖檔自癒+巡檢   獨立 Profile        原圖 QuickLook       Reels / Threads
+   223 passed / Exit 0   224 passed / 實機OK   批量錯開排程    任務綁定防誤發      草稿首圖排序         無頭擴充評估
 ```
 
 ---
@@ -140,7 +140,7 @@
 
 ---
 
-## `[v0.6.1]` Hotfix：`media_inbox/` 照片目錄最多支援四層目錄（P0・Completed）
+## `[v0.6.1]` Hotfix：`media_inbox/` 照片目錄最多支援四層目錄（P0・Completed @ `main@aea0ff8`）
 
 > 現行 `discover_inbox_batches()` 寫死僅掃描 2 層目錄（Depth 1–2），第 3 層起直接收入 `depth_exceeded_ignored`。本 Hotfix 放寬為 **最多 4 層**（Depth 1–4），符合實務階層式收件整理習慣。
 
