@@ -1,4 +1,4 @@
-"""Read-only 2-level media_inbox scanner with 4-layer metadata merge (FR-01, §4.2, §4.7, EC-01..06)."""
+"""Read-only media_inbox scanner (up to 4 directory levels) with multi-layer metadata merge (FR-01, §4.2, §4.7, EC-01..06)."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from darui.core.schemas import (
 
 BATCH_META_FILENAME = "batch_meta.yaml"
 MAX_BATCH_META_BYTES = 65_536  # 64 KB (§4.2, EC-02)
+MAX_SCAN_DEPTH = 4
 CAROUSEL_WARNING_THRESHOLD = 10
 UNSUPPORTED_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov"})
 
@@ -181,14 +182,41 @@ def _extract_hints_from_folder(folder_name: str) -> tuple[str | None, int | None
     return event_code, day_num
 
 
+def _extract_hints_from_folders(folder_parts: Sequence[str]) -> tuple[str | None, int | None]:
+    event_code: str | None = None
+    day_num: int | None = None
+    for part in folder_parts:
+        part_event, part_day = _extract_hints_from_folder(part)
+        if part_event is not None:
+            event_code = part_event
+        if part_day is not None:
+            day_num = part_day
+    return event_code, day_num
+
+
 def _combine_folder_query_tokens(
-    subdir_name: str,
-    grandchild_name: str | None,
+    folder_parts: Sequence[str] | str,
+    grandchild_name: str | None = None,
 ) -> list[str]:
-    tokens = extract_query_tokens(subdir_name)
-    if grandchild_name:
-        for tok in extract_query_tokens(grandchild_name):
-            if _PURE_DIGITS_RE.match(tok):
+    if isinstance(folder_parts, str):
+        parts: list[str] = [folder_parts]
+        if grandchild_name:
+            parts.append(grandchild_name)
+    else:
+        parts = [p for p in folder_parts if p]
+
+    if not parts:
+        return []
+
+    per_part = [extract_query_tokens(part) for part in parts]
+    has_non_digit = any(
+        not _PURE_DIGITS_RE.match(tok) for toks in per_part for tok in toks
+    )
+    tokens: list[str] = []
+    multi_level = len(parts) > 1
+    for idx, part_tokens in enumerate(per_part):
+        for tok in part_tokens:
+            if _PURE_DIGITS_RE.match(tok) and (idx > 0 or (multi_level and has_non_digit)):
                 continue
             if tok not in tokens:
                 tokens.append(tok)
@@ -294,16 +322,27 @@ def merge_batch_fields(
     saved_draft: dict[str, Any] | None = None,
     explicit: dict[str, Any] | None = None,
     auto_fields: dict[str, Any] | None = None,
+    *,
+    meta_layers: Sequence[dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Merge batch metadata layers with shallow key override (FR-01, AC-03).
 
-    Priority (lowest -> highest):
+    When ``meta_layers`` is provided, priority (lowest -> highest) is:
+    ``auto_fields`` < ``meta_layers[0]`` < ... < ``meta_layers[-1]`` < ``saved_draft`` < ``explicit``.
+    Otherwise maintains backward-compatible order:
     ``auto_fields`` < ``subdir_meta`` < ``grandchild_meta`` < ``saved_draft`` < ``explicit``.
     Present keys in a higher layer completely overwrite lower values, including lists
     and explicit ``None`` values.
     """
+    layers: list[dict[str, Any] | None] = [auto_fields]
+    if meta_layers is not None:
+        layers.extend(meta_layers)
+    else:
+        layers.extend((subdir_meta, grandchild_meta))
+    layers.extend((saved_draft, explicit))
+
     merged: dict[str, Any] = {}
-    for layer in (auto_fields, subdir_meta, grandchild_meta, saved_draft, explicit):
+    for layer in layers:
         if not layer:
             continue
         for key, value in layer.items():
@@ -396,7 +435,7 @@ def _collect_depth_exceeded_files(
     inbox_root: Path,
     out: list[Path],
 ) -> None:
-    """Collect media files residing at depth >= 3 relative to ``inbox_root``."""
+    """Collect media files residing beyond ``MAX_SCAN_DEPTH`` relative to ``inbox_root``."""
     try:
         entries = sorted(directory.iterdir(), key=lambda p: p.name)
     except (PermissionError, FileNotFoundError, OSError):
@@ -419,12 +458,10 @@ def _collect_depth_exceeded_files(
 def _build_batch(
     *,
     batch_id: str,
-    subdir_name: str,
-    grandchild_name: str | None,
+    folder_parts: Sequence[str],
     media_files: list[Path],
     video_files: list[Path],
-    subdir_meta: dict[str, Any] | None,
-    grandchild_meta: dict[str, Any] | None,
+    meta_layers: Sequence[dict[str, Any] | None],
     inherited_errors: list[dict[str, str]],
     db_path: Path | None,
     drafts_dir: Path | None,
@@ -554,7 +591,7 @@ def _build_batch(
         auto_fields["day"] = shot_min.day
 
     cal_event, cal_day = _lookup_calendar_event(shot_min, calendar_path)
-    folder_event, folder_day = _extract_hints_from_folder(subdir_name)
+    folder_event, folder_day = _extract_hints_from_folders(folder_parts)
     if cal_event is not None:
         auto_fields["event_code"] = cal_event
         auto_fields["day_num"] = cal_day
@@ -566,8 +603,7 @@ def _build_batch(
 
     saved_draft = _load_saved_draft(batch_id, drafts_dir)
     merged_fields = merge_batch_fields(
-        subdir_meta=subdir_meta,
-        grandchild_meta=grandchild_meta,
+        meta_layers=meta_layers,
         saved_draft=saved_draft,
         explicit=None,
         auto_fields=auto_fields,
@@ -585,7 +621,7 @@ def _build_batch(
         media_paths=sorted_media,
         fingerprint_sha256=fingerprint,
         exif_summary=exif_summary,
-        query_tokens=_combine_folder_query_tokens(subdir_name, grandchild_name),
+        query_tokens=_combine_folder_query_tokens(folder_parts),
         warnings=warnings,
         errors=errors,
         merged_fields=merged_fields,
@@ -679,6 +715,79 @@ def _scan_dir_contents(
     return media_files, video_files, child_dirs, meta_path, dir_errors
 
 
+def _walk_inbox_dir(
+    current_dir: Path,
+    *,
+    resolved_root: Path,
+    rel_parts: tuple[str, ...],
+    inherited_metas: tuple[dict[str, Any] | None, ...],
+    inherited_meta_errors: tuple[dict[str, str], ...],
+    max_depth: int,
+    report: ScanReport,
+    db_path: Path | None,
+    drafts_dir: Path | None,
+    calendar_path: Path | None,
+    template_id: str,
+) -> None:
+    depth = len(rel_parts)
+    batch_id = "/".join(rel_parts)
+    media_files, video_files, child_dirs, meta_path, dir_errors = _scan_dir_contents(
+        current_dir, resolved_root
+    )
+
+    local_meta: dict[str, Any] | None = None
+    local_meta_errors: list[dict[str, str]] = []
+    if meta_path is not None:
+        local_meta, local_meta_errors = _try_load_meta(meta_path)
+
+    current_metas = (*inherited_metas, local_meta)
+    batch_errors = [*inherited_meta_errors, *dir_errors, *local_meta_errors]
+    next_meta_errors = (*inherited_meta_errors, *local_meta_errors)
+
+    if depth >= max_depth:
+        for extra_dir in child_dirs:
+            _collect_depth_exceeded_files(
+                extra_dir, resolved_root, report.depth_exceeded_ignored
+            )
+        scannable_children: list[Path] = []
+    else:
+        scannable_children = child_dirs
+
+    has_content = bool(media_files or video_files)
+    if has_content or dir_errors or (not scannable_children and batch_errors):
+        report.batches.append(
+            _build_batch(
+                batch_id=batch_id,
+                folder_parts=rel_parts,
+                media_files=media_files,
+                video_files=video_files,
+                meta_layers=current_metas,
+                inherited_errors=batch_errors,
+                db_path=db_path,
+                drafts_dir=drafts_dir,
+                calendar_path=calendar_path,
+                template_id=template_id,
+            )
+        )
+    elif not scannable_children:
+        report.empty_batches.append(batch_id)
+
+    for child_dir in scannable_children:
+        _walk_inbox_dir(
+            child_dir,
+            resolved_root=resolved_root,
+            rel_parts=(*rel_parts, child_dir.name),
+            inherited_metas=current_metas,
+            inherited_meta_errors=next_meta_errors,
+            max_depth=max_depth,
+            report=report,
+            db_path=db_path,
+            drafts_dir=drafts_dir,
+            calendar_path=calendar_path,
+            template_id=template_id,
+        )
+
+
 def discover_inbox_batches(
     inbox_root: Path,
     *,
@@ -686,13 +795,22 @@ def discover_inbox_batches(
     drafts_dir: Path | None = None,
     calendar_path: Path | None = None,
     template_id: str = "ig_cosplay_event_v1",
+    max_depth: int = MAX_SCAN_DEPTH,
 ) -> ScanReport:
-    """Read-only 2-level scan of ``media_inbox/`` returning a structured ``ScanReport``.
+    """Read-only recursive scan of ``media_inbox/`` up to ``max_depth`` levels (default 4).
 
     Never raises on single-batch errors (writes ``InboxBatch.errors`` and sets
     ``is_blocked=True``). Raises ``DaruiError`` only when ``inbox_root`` itself does
-    not exist (``INBOX_NOT_FOUND``) or cannot be read (``MEDIA_PERMISSION_DENIED``).
+    not exist (``INBOX_NOT_FOUND``), cannot be read (``MEDIA_PERMISSION_DENIED``),
+    or ``max_depth < 1`` (``INVALID_SCAN_DEPTH``).
     """
+    if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 1:
+        raise DaruiError(
+            code="INVALID_SCAN_DEPTH",
+            field="max_depth",
+            message=f"max_depth 必須為 >= 1 的整數：{max_depth!r}",
+        )
+
     raw_root = Path(inbox_root).expanduser()
     if not raw_root.exists() or not raw_root.is_dir():
         raise DaruiError(
@@ -729,71 +847,18 @@ def discover_inbox_batches(
         except (PermissionError, FileNotFoundError, OSError):
             continue
 
-        # Depth 1: subdir
-        sub_media, sub_videos, gc_dirs, sub_meta_path, sub_dir_errors = _scan_dir_contents(
-            entry, resolved_root
+        _walk_inbox_dir(
+            entry,
+            resolved_root=resolved_root,
+            rel_parts=(entry.name,),
+            inherited_metas=(),
+            inherited_meta_errors=(),
+            max_depth=max_depth,
+            report=report,
+            db_path=db_path,
+            drafts_dir=drafts_dir,
+            calendar_path=calendar_path,
+            template_id=template_id,
         )
-        sub_meta: dict[str, Any] | None = None
-        sub_meta_errors: list[dict[str, str]] = []
-        if sub_meta_path is not None:
-            sub_meta, sub_meta_errors = _try_load_meta(sub_meta_path)
-
-        sub_inherited_errors = sub_dir_errors + sub_meta_errors
-        sub_has_content = bool(sub_media or sub_videos)
-
-        if sub_has_content or (not gc_dirs and sub_inherited_errors):
-            report.batches.append(
-                _build_batch(
-                    batch_id=entry.name,
-                    subdir_name=entry.name,
-                    grandchild_name=None,
-                    media_files=sub_media,
-                    video_files=sub_videos,
-                    subdir_meta=sub_meta,
-                    grandchild_meta=None,
-                    inherited_errors=sub_inherited_errors,
-                    db_path=db_path,
-                    drafts_dir=drafts_dir,
-                    calendar_path=calendar_path,
-                    template_id=template_id,
-                )
-            )
-        elif not gc_dirs:
-            report.empty_batches.append(entry.name)
-
-        # Depth 2: grandchild dirs
-        for gc_dir in gc_dirs:
-            gc_id = f"{entry.name}/{gc_dir.name}"
-            gc_media, gc_videos, depth3_dirs, gc_meta_path, gc_dir_errors = _scan_dir_contents(
-                gc_dir, resolved_root
-            )
-            for d3_dir in depth3_dirs:
-                _collect_depth_exceeded_files(d3_dir, resolved_root, report.depth_exceeded_ignored)
-
-            gc_meta: dict[str, Any] | None = None
-            gc_meta_errors: list[dict[str, str]] = []
-            if gc_meta_path is not None:
-                gc_meta, gc_meta_errors = _try_load_meta(gc_meta_path)
-
-            gc_errors = sub_meta_errors + gc_dir_errors + gc_meta_errors
-            if gc_media or gc_videos or gc_errors:
-                report.batches.append(
-                    _build_batch(
-                        batch_id=gc_id,
-                        subdir_name=entry.name,
-                        grandchild_name=gc_dir.name,
-                        media_files=gc_media,
-                        video_files=gc_videos,
-                        subdir_meta=sub_meta,
-                        grandchild_meta=gc_meta,
-                        inherited_errors=gc_errors,
-                        db_path=db_path,
-                        drafts_dir=drafts_dir,
-                        calendar_path=calendar_path,
-                        template_id=template_id,
-                    )
-                )
-            else:
-                report.empty_batches.append(gc_id)
 
     return report
