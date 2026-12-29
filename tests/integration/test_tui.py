@@ -1321,5 +1321,101 @@ async def test_v062_tui_health_live_selector_audit_button(tmp_path: Path) -> Non
         assert "偵測到漂移" in text
 
 
+async def test_v063_tui_ctrl_r_rescans_inbox_from_disk_and_keeps_selection(tmp_path: Path) -> None:
+    """v0.6.3: Ctrl+R rescans media_inbox from disk even inside Input and keeps current batch_id."""
+    _make_real_jpeg(tmp_path, "CWT74_Day1_BatchA")
+    app = _base_app(tmp_path, batches=None)
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.pause()
+        assert len(app._batches) == 1
+        assert app.current_batch is not None
+        assert app.current_batch.batch_id == "CWT74_Day1_BatchA"
+
+        _make_real_jpeg(tmp_path, "CWT74_Day1_BatchB")
+        app.query_one("#input-coser_handle", Input).focus()
+        await pilot.pause()
+        await pilot.press("ctrl+r")
+        await pilot.pause()
+
+        assert len(app._batches) == 2
+        assert app.current_batch is not None
+        assert app.current_batch.batch_id == "CWT74_Day1_BatchA"
+        assert "已重新整理收件匣（2 個批次）" in _widget_text(app.query_one("#status-banner", Static))
+
+
+async def test_v063_tui_f5_refreshes_queue_and_health_views(tmp_path: Path) -> None:
+    """v0.6.3: F5 reloads queue from SQLite and Ctrl+R re-probes health view."""
+    media = _make_real_jpeg(tmp_path, "CWT74_Day1_RefreshQ")
+    probe_calls = 0
+
+    async def _counting_health_probe() -> BrowserSessionHealth:
+        nonlocal probe_calls
+        probe_calls += 1
+        return BrowserSessionHealth(
+            ok=True,
+            profile_exists=True,
+            logged_in=None,
+            profile_dir=tmp_path / ".runtime" / "browser_profile",
+            detail="ok",
+        )
+
+    app = _base_app(tmp_path, batches=[], browser_health_probe=_counting_health_probe)
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("q")
+        await pilot.pause()
+        jobs_table = app.query_one("#jobs-table", DataTable)
+        assert jobs_table.row_count == 0
+
+        payload = PostPayload(
+            template_id="ig_cosplay_event_v1",
+            coser_handle="alice_cos",
+            year=2026,
+            month_abbr="Dec.",
+            day=29,
+            event_code="CWT74",
+            day_num=1,
+            media_paths=media,
+        )
+        stage_job(
+            payload,
+            ExecutionOptions(),
+            db_path=app.db_path,
+            fingerprint_sha256="a" * 64,
+            templates_dir=TEMPLATES_DIR,
+            batch_id="refresh_q_batch",
+            now=dt.datetime(2026, 12, 29, 8, 0, 0, tzinfo=dt.timezone.utc),
+        )
+        await pilot.press("f5")
+        await pilot.pause()
+        assert jobs_table.row_count == 1
+        assert "已重新整理佇列與發佈歷史" in _widget_text(app.query_one("#status-banner", Static))
+
+        await pilot.press("h")
+        await pilot.pause(0.2)
+        calls_before = probe_calls
+        await pilot.press("ctrl+r")
+        await pilot.pause(0.2)
+        assert probe_calls == calls_before + 1
+        assert "已重新整理系統健康狀態" in _widget_text(app.query_one("#status-banner", Static))
+
+
+async def test_v063_tui_help_modal_documents_refresh_shortcut(tmp_path: Path) -> None:
+    """v0.6.3: HelpModal documents Ctrl+R / F5 refresh shortcut."""
+    app = _base_app(tmp_path, batches=[])
+
+    async with app.run_test(size=(110, 32)) as pilot:
+        await pilot.pause()
+        await pilot.press("question_mark")
+        await pilot.pause()
+        assert isinstance(app.screen, HelpModal)
+        modal_text = "\n".join(_widget_text(w) for w in app.screen.query(Static))
+        assert "Ctrl+R" in modal_text
+        assert "F5" in modal_text
+
+
+
 
 

@@ -1,5 +1,15 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.6.3]` — 2026-12-29
+
+### 修復與優化 (Hotfix)
+- **TUI 新增全域重新整理快捷鍵（`Ctrl+R` / `F5`）**：
+  - `DaruiApp.BINDINGS` 新增 `ctrl+r`（Footer 顯示、`priority=True`）與 `f5`（隱藏別名、`priority=True`），避開既有 `r`（重試任務）衝突，於輸入框內亦可觸發。
+  - 新增 `action_refresh_current_view()`：依當前視圖重掃 `media_inbox/`（保留原選取 `batch_id`）、重讀 SQLite Queue／History，或重整 Health 狀態；`HelpModal` 與 `README.md` 同步更新。
+  - `refresh_batches()` 回傳掃描是否成功（`bool`），避免錯誤 banner 被成功訊息覆蓋。
+
+---
+
 ## `[v0.6.2]` — 2026-12-29
 
 ### 新增功能與維運強化 (Ops Hardening)
