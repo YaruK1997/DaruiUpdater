@@ -1,28 +1,16 @@
-"""Strict Pydantic v2 loader for ``config/settings.yaml`` and ``TempMediaStorage`` factory."""
+"""Strict Pydantic v2 loader for ``config/settings.yaml`` (headless browser mode)."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
 
-import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from darui.core.guards import validate_cdp_endpoint
 from darui.core.schemas import DaruiError
-from darui.storage.temp_storage import (
-    DEFAULT_PRESIGN_TTL_SECONDS,
-    MAX_PRESIGN_TTL_SECONDS,
-    LocalMockStorage,
-    S3CompatibleStorage,
-    TempMediaStorage,
-    _extract_url_host,
-)
 
 DEFAULT_SETTINGS_PATH = Path("config/settings.yaml")
-
-StorageBackend = Literal["local_mock", "r2", "s3"]
+DEFAULT_BROWSER_PROFILE_DIR = ".runtime/browser_profile"
 
 
 class PathsSettings(BaseModel):
@@ -39,103 +27,59 @@ class PathsSettings(BaseModel):
 
 
 class SearchSettings(BaseModel):
-    """Search provider configuration (safe defaults: L2 Business Discovery off)."""
+    """Search provider configuration."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    enable_business_discovery: bool = False
     external_timeout_ms: int = Field(default=5000, ge=100, le=60_000)
     cache_ttl_seconds: int = Field(default=900, ge=0, le=86_400)
     l1_min_score: float = Field(default=0.70, ge=0.0, le=1.0)
 
 
-class CdpSettings(BaseModel):
-    """Local Chrome DevTools Protocol settings."""
+class BrowserSettings(BaseModel):
+    """Playwright persistent headless browser configuration."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    endpoint: str = "http://127.0.0.1:9222"
-    search_timeout_ms: int = Field(default=5000, ge=100, le=60_000)
+    headless: bool = True
+    profile_dir: str = DEFAULT_BROWSER_PROFILE_DIR
+    action_timeout_ms: int = Field(default=15_000, ge=1000, le=120_000)
+    search_timeout_ms: int = Field(default=5000, ge=1000, le=60_000)
+    timezone: str = "Asia/Taipei"
+    viewport_width: int = Field(default=1280, ge=800, le=3840)
+    viewport_height: int = Field(default=900, ge=600, le=2160)
 
-    @field_validator("endpoint")
+    @field_validator("profile_dir")
     @classmethod
-    def _check_cdp_endpoint(cls, value: str) -> str:
-        return validate_cdp_endpoint(value)
-
-
-class StorageSettings(BaseModel):
-    """Non-secret R2/S3-compatible storage settings.
-
-    Credentials MUST NOT be placed in ``settings.yaml``; ``extra="forbid"``
-    rejects unknown keys such as ``access_key_id`` or ``secret_access_key``.
-    Pass credentials via ``DARUI_S3_ACCESS_KEY_ID`` and
-    ``DARUI_S3_SECRET_ACCESS_KEY`` environment variables.
-    """
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    endpoint_url: str | None = None
-    bucket: str | None = None
-    region: str = "auto"
-    public_base_url: str | None = None
-    presign_ttl_seconds: int = Field(
-        default=DEFAULT_PRESIGN_TTL_SECONDS,
-        ge=1,
-        le=MAX_PRESIGN_TTL_SECONDS,
-    )
-
-    @field_validator("endpoint_url")
-    @classmethod
-    def _check_endpoint_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        _extract_url_host(value, field="storage.endpoint_url")
-        return value.strip().rstrip("/")
-
-    @field_validator("public_base_url")
-    @classmethod
-    def _check_public_base_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        _extract_url_host(value, field="storage.public_base_url")
-        return value.strip().rstrip("/")
-
-    @field_validator("bucket")
-    @classmethod
-    def _check_bucket(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
+    def _check_profile_dir(cls, value: str) -> str:
         cleaned = value.strip()
-        if not cleaned or "/" in cleaned or ".." in cleaned or any(ch.isspace() for ch in cleaned):
+        if not cleaned or ".." in Path(cleaned).parts:
             raise DaruiError(
-                code="STORAGE_CONFIG_ERROR",
-                field="storage.bucket",
-                message=f"storage.bucket 格式無效：{value!r}",
+                code="SETTINGS_INVALID",
+                field="browser.profile_dir",
+                message=f"browser.profile_dir 不可為空或包含 '..'：{value!r}",
             )
         return cleaned
 
-    @field_validator("region")
+    @field_validator("timezone")
     @classmethod
-    def _check_region(cls, value: str) -> str:
+    def _check_timezone(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
             raise DaruiError(
-                code="STORAGE_CONFIG_ERROR",
-                field="storage.region",
-                message="storage.region 不可為空",
+                code="SETTINGS_INVALID",
+                field="browser.timezone",
+                message="browser.timezone 不可為空",
             )
         return cleaned
 
 
 class ExecutionSettings(BaseModel):
-    """Execution routing and token lifecycle defaults (safe by default)."""
+    """Execution retry defaults."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    storage_backend: StorageBackend = "local_mock"
-    allow_cdp_fallback: bool = False
-    token_expiring_warn_days: int = Field(default=14, ge=1, le=60)
-    token_refresh_threshold_days: int = Field(default=30, ge=1, le=60)
+    max_retries: int = Field(default=3, ge=0, le=10)
 
 
 class DaruiSettings(BaseModel):
@@ -145,8 +89,7 @@ class DaruiSettings(BaseModel):
 
     paths: PathsSettings = Field(default_factory=PathsSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
-    cdp: CdpSettings = Field(default_factory=CdpSettings)
-    storage: StorageSettings = Field(default_factory=StorageSettings)
+    browser: BrowserSettings = Field(default_factory=BrowserSettings)
     execution: ExecutionSettings = Field(default_factory=ExecutionSettings)
 
 
@@ -196,7 +139,6 @@ def load_settings(path: Path | str = DEFAULT_SETTINGS_PATH) -> DaruiSettings:
     except DaruiError:
         raise
     except ValidationError as exc:
-        # Preserve specific domain DaruiError codes (e.g. INVALID_CDP_ENDPOINT) if raised inside validators.
         for err in exc.errors():
             ctx_err = err.get("ctx", {}).get("error")
             if isinstance(ctx_err, DaruiError):
@@ -206,44 +148,3 @@ def load_settings(path: Path | str = DEFAULT_SETTINGS_PATH) -> DaruiSettings:
             field="settings",
             message=f"設定檔驗證失敗：{exc}",
         ) from exc
-
-
-def build_temp_storage(
-    settings: DaruiSettings,
-    *,
-    runtime_root: Path | None = None,
-    access_key_id: str | None = None,
-    secret_access_key: str | None = None,
-    transport: httpx.AsyncBaseTransport | None = None,
-) -> TempMediaStorage:
-    """Instantiate the configured ``TempMediaStorage`` backend from ``DaruiSettings``."""
-    backend = settings.execution.storage_backend
-    if backend == "local_mock":
-        resolved_runtime = runtime_root if runtime_root is not None else Path(settings.paths.runtime_dir)
-        return LocalMockStorage(runtime_root=resolved_runtime)
-
-    endpoint_url = settings.storage.endpoint_url
-    bucket = settings.storage.bucket
-    if not endpoint_url:
-        raise DaruiError(
-            code="STORAGE_CONFIG_ERROR",
-            field="storage.endpoint_url",
-            message=f"storage_backend={backend!r} 必須設定 storage.endpoint_url",
-        )
-    if not bucket:
-        raise DaruiError(
-            code="STORAGE_CONFIG_ERROR",
-            field="storage.bucket",
-            message=f"storage_backend={backend!r} 必須設定 storage.bucket",
-        )
-
-    return S3CompatibleStorage(
-        endpoint_url=endpoint_url,
-        bucket=bucket,
-        region=settings.storage.region,
-        public_base_url=settings.storage.public_base_url,
-        presign_ttl_seconds=settings.storage.presign_ttl_seconds,
-        access_key_id=access_key_id,
-        secret_access_key=secret_access_key,
-        transport=transport,
-    )

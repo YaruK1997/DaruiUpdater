@@ -14,8 +14,7 @@ from typing import Literal
 
 from darui.core.schemas import DaruiError, ExecutionOptions, PostPayload
 from darui.core.templates import DEFAULT_TEMPLATES_DIR, render_caption
-from darui.execution.cdp_adapter import InstagramCdpAdapter
-from darui.execution.ig_graph_client import IgGraphClient
+from darui.execution.browser_adapter import InstagramBrowserAdapter
 from darui.execution.router import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RUNTIME_ROOT,
@@ -35,7 +34,6 @@ from darui.storage.approvals import (
     issue_approval_token_in_tx,
 )
 from darui.storage.db import DEFAULT_DB_PATH, connect_db, format_utc, parse_utc, transaction
-from darui.storage.temp_storage import TempMediaStorage
 
 logger = logging.getLogger(__name__)
 
@@ -376,10 +374,7 @@ def _apply_job_failure(
 async def run_due_jobs(
     *,
     db_path: Path | str = DEFAULT_DB_PATH,
-    storage: TempMediaStorage | None = None,
-    graph_client: IgGraphClient | None = None,
-    cdp_adapter: InstagramCdpAdapter | None = None,
-    allow_cdp_fallback: bool = False,
+    browser_adapter: InstagramBrowserAdapter | None = None,
     runtime_root: Path = DEFAULT_RUNTIME_ROOT,
     inbox_root: Path | None = None,
     templates_dir: Path | str = DEFAULT_TEMPLATES_DIR,
@@ -388,7 +383,7 @@ async def run_due_jobs(
     lease_seconds: int = LEASE_DURATION_SECONDS,
     now: dt.datetime | None = None,
 ) -> WorkerRunReport:
-    """Claim and execute all due ``local_queue`` jobs (FR-08, AC-31, AC-33, EC-43, EC-47, EC-48)."""
+    """Claim and execute all due ``local_queue`` jobs via Playwright headless browser."""
     now_utc = _ensure_utc(now)
     claimed_jobs, recycled = claim_due_jobs(
         db_path,
@@ -419,10 +414,7 @@ async def run_due_jobs(
                 res = await execute_job(
                     job.job_id,
                     db_path=db_path,
-                    storage=storage,
-                    graph_client=graph_client,
-                    cdp_adapter=cdp_adapter,
-                    allow_cdp_fallback=allow_cdp_fallback,
+                    browser_adapter=browser_adapter,
                     runtime_root=runtime_root,
                     inbox_root=inbox_root,
                     templates_dir=templates_dir,

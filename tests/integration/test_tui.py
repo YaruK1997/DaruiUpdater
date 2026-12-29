@@ -26,7 +26,7 @@ from darui.execution.router import stage_job
 from darui.providers.base import SearchItem, SearchResponse, SearchScope
 from darui.storage.db import connect_db, init_db
 from darui.storage.history import record_publish
-from darui.storage.temp_storage import LocalMockStorage, StorageHealth
+from darui.execution.browser_adapter import BrowserSessionHealth
 from darui.tui.app import (
     ConfirmTokenModal,
     DaruiApp,
@@ -159,17 +159,6 @@ class _ControlledTimer:
         await asyncio.sleep(0)
 
 
-class _FakeStorage:
-    async def upload(self, local_path: Path, object_key: str) -> Any:
-        raise NotImplementedError
-
-    async def delete(self, object_key: str) -> None:
-        return None
-
-    async def health_check(self) -> StorageHealth:
-        return StorageHealth(backend="local_mock", ok=True, publishable=False, detail="mock ok")
-
-
 def _count_rows(db_path: Path, table: str) -> int:
     if not db_path.is_file():
         return 0
@@ -191,10 +180,9 @@ def _base_app(
     batches: list[InboxBatch] | None = None,
     search_provider: Any | None = None,
     sleep_fn: Any = asyncio.sleep,
-    cdp_health_probe: Any | None = None,
+    browser_health_probe: Any | None = None,
     selector_probe: Any | None = None,
     now_fn: Any = None,
-    storage: Any | None = None,
     confirm_callback: Any | None = None,
 ) -> DaruiApp:
     runtime = tmp_path / ".runtime"
@@ -211,13 +199,12 @@ def _base_app(
         templates_dir=TEMPLATES_DIR,
         known_handles_path=tmp_path / "config" / "known_handles.local.yaml",
         selectors_path=SELECTORS_PATH,
-        token_path=runtime / "ig_api_token.json",
+        profile_dir=runtime / "browser_profile",
         launch_agents_dir=tmp_path / "LaunchAgents",
-        storage=storage if storage is not None else _FakeStorage(),
+        browser_health_probe=browser_health_probe,
         search_provider=search_provider,
         confirm_callback=confirm_callback,
         sleep_fn=sleep_fn,
-        cdp_health_probe=cdp_health_probe,
         selector_probe=selector_probe,
         batches=batches,
         now_fn=now_fn,
@@ -239,7 +226,7 @@ async def test_ac36_ig_search_modal_writes_draft_without_at_and_saves_memory_060
                     SearchItem(
                         value="@alice_cosplay",
                         label="[IG-XHR] @alice_cosplay",
-                        source="cdp_xhr",
+                        source="browser_xhr",
                         score=0.95,
                     )
                 ],
@@ -255,7 +242,7 @@ async def test_ac36_ig_search_modal_writes_draft_without_at_and_saves_memory_060
 
         results = app.screen.query_one("#ig-search-results", OptionList)
         assert results.option_count == 1
-        assert "cdp_xhr" in str(results.get_option_at_index(0).prompt)
+        assert "browser_xhr" in str(results.get_option_at_index(0).prompt)
         assert "0.95" in str(results.get_option_at_index(0).prompt)
 
         checkbox = app.screen.query_one("#ig-save-memory", Checkbox)
@@ -655,38 +642,22 @@ async def test_queue_view_shows_jobs_history_and_supports_cancel_and_retry(tmp_p
         )
 
 
-async def test_health_view_nfr08_never_leaks_plaintext_token_and_reports_probes(
+async def test_health_view_reports_browser_profile_selectors_and_worker_plist(
     tmp_path: Path,
 ) -> None:
-    """[H] view (NFR-08): reports token days, L2, storage, CDP, health_probe_keys, launchd with ZERO token leak."""
-    secret_token = "IGQVJ_ULTRA_SECRET_DO_NOT_LEAK_999"
-    fb_secret = "EAAG_FB_SECRET_TOKEN_888"
-    runtime = tmp_path / ".runtime"
-    runtime.mkdir(parents=True, exist_ok=True)
-    token_file = runtime / "ig_api_token.json"
-    expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=10)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
-    token_file.write_text(
-        json.dumps(
-            {
-                "access_token": secret_token,
-                "ig_user_id": "123456",
-                "expires_at_utc": expires,
-                "fb_graph_token": fb_secret,
-                "fb_ig_user_id": "654321",
-            }
-        ),
-        encoding="utf-8",
-    )
-    os.chmod(token_file, 0o600)
-
+    """[H] view reports Playwright headless browser status, selectors, and worker plist."""
     agents_dir = tmp_path / "LaunchAgents"
     agents_dir.mkdir(parents=True, exist_ok=True)
     (agents_dir / "com.daruiupdater.worker.plist").write_text("<plist/>", encoding="utf-8")
 
-    async def _cdp_probe() -> tuple[bool, str]:
-        return (True, "已連線且登入正常")
+    async def _browser_probe() -> BrowserSessionHealth:
+        return BrowserSessionHealth(
+            ok=True,
+            profile_exists=True,
+            logged_in=True,
+            profile_dir=tmp_path / ".runtime" / "browser_profile",
+            detail="無頭瀏覽器登入態有效",
+        )
 
     async def _sel_probe(key: str, selectors: list[str]) -> Any:
         return "warn" if key == "create_button" else "ok"
@@ -694,7 +665,7 @@ async def test_health_view_nfr08_never_leaks_plaintext_token_and_reports_probes(
     app = _base_app(
         tmp_path,
         batches=[],
-        cdp_health_probe=_cdp_probe,
+        browser_health_probe=_browser_probe,
         selector_probe=_sel_probe,
     )
     async with app.run_test(size=(100, 32)) as pilot:
@@ -705,28 +676,19 @@ async def test_health_view_nfr08_never_leaks_plaintext_token_and_reports_probes(
 
         assert app.query_one("#view-switcher", ContentSwitcher).current == "view-health"
         sections = [
-            _widget_text(app.query_one("#health-token-section", Static)),
-            _widget_text(app.query_one("#health-storage-section", Static)),
-            _widget_text(app.query_one("#health-cdp-section", Static)),
+            _widget_text(app.query_one("#health-browser-section", Static)),
             _widget_text(app.query_one("#health-selectors-section", Static)),
             _widget_text(app.query_one("#health-launchd-section", Static)),
         ]
         combined = "\n".join(sections)
 
-        # NEVER leak plaintext token or fb_graph_token
-        assert secret_token not in combined
-        assert fb_secret not in combined
-
-        assert "TOKEN_EXPIRING_SOON" in combined
-        assert "已啟用" in combined
-        assert "local_mock" in combined
-        assert "127.0.0.1:9222" in combined
+        assert "Playwright 無頭瀏覽器" in combined
+        assert "無頭瀏覽器登入態有效" in combined
         assert "search_input" in combined
         assert "create_button" in combined
         assert "profile_not_found_texts" in combined
         assert "[WARN] create_button" in combined
         assert "com.daruiupdater.worker.plist：[OK] 已安裝" in combined
-        assert "com.daruiupdater.token-refresh.plist：[WARN] 未安裝" in combined
 
 
 async def test_additional_tui_flows_modal_cancel_suggestion_pick_and_queue_errors(
@@ -755,7 +717,7 @@ async def test_additional_tui_flows_modal_cancel_suggestion_pick_and_queue_error
                 return SearchResponse(
                     status="auth_required",
                     items=[],
-                    degraded_sources=["cdp_xhr"],
+                    degraded_sources=["browser_xhr"],
                     warnings=["login_required"],
                 )
             return SearchResponse(
@@ -876,9 +838,8 @@ async def test_on_mount_initializes_empty_db_schema(tmp_path: Path) -> None:
         templates_dir=TEMPLATES_DIR,
         known_handles_path=tmp_path / "config" / "known_handles.local.yaml",
         selectors_path=SELECTORS_PATH,
-        token_path=runtime / "ig_api_token.json",
+        profile_dir=runtime / "browser_profile",
         launch_agents_dir=tmp_path / "LaunchAgents",
-        storage=_FakeStorage(),
         batches=[],
     )
 
@@ -1122,7 +1083,6 @@ async def test_tui_dry_run_immediate_confirm_transitions_to_dry_run_done(tmp_pat
         tmp_path,
         batches=[batch],
         now_fn=lambda: fixed_now,
-        storage=LocalMockStorage(runtime),
     )
 
     async with app.run_test(size=(120, 32)) as pilot:

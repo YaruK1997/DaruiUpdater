@@ -1,4 +1,4 @@
-"""Integration tests for ``darui confirm <job_id> <confirm_token>`` CLI (FR-07/08)."""
+"""Integration tests for ``darui confirm <job_id> <confirm_token>`` CLI (headless browser mode)."""
 
 from __future__ import annotations
 
@@ -67,6 +67,17 @@ def _stage_sample(
     return (runtime, db_path, staged.job_id, staged.confirm_token)
 
 
+def _cli_base_args(tmp_path: Path, runtime: Path, db_path: Path) -> list[str]:
+    return [
+        "--settings",
+        str(tmp_path / "no_settings.yaml"),
+        "--db-path",
+        str(db_path),
+        "--runtime-dir",
+        str(runtime),
+    ]
+
+
 def test_cli_confirm_local_queue_success(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -77,14 +88,9 @@ def test_cli_confirm_local_queue_success(
             "confirm",
             job_id,
             token,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
+            *_cli_base_args(tmp_path, runtime, db_path),
             "--templates-dir",
             str(TEMPLATES_DIR),
-            "--token-path",
-            str(runtime / "missing_token.json"),
         ]
     )
     captured = capsys.readouterr()
@@ -125,16 +131,11 @@ def test_cli_confirm_dry_run_success(
             "confirm",
             job_id,
             token,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
+            *_cli_base_args(tmp_path, runtime, db_path),
             "--inbox-dir",
             str(tmp_path / "media_inbox"),
             "--templates-dir",
             str(TEMPLATES_DIR),
-            "--token-path",
-            str(runtime / "missing_token.json"),
         ]
     )
     captured = capsys.readouterr()
@@ -163,14 +164,9 @@ def test_cli_confirm_wrong_token_redacts_secret(
             "confirm",
             job_id,
             wrong_token,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
+            *_cli_base_args(tmp_path, runtime, db_path),
             "--templates-dir",
             str(TEMPLATES_DIR),
-            "--token-path",
-            str(runtime / "missing_token.json"),
         ]
     )
     captured = capsys.readouterr()
@@ -200,14 +196,9 @@ def test_cli_confirm_expired_token_returns_1_and_redacts(
             "confirm",
             job_id,
             expired_token,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
+            *_cli_base_args(tmp_path, runtime, db_path),
             "--templates-dir",
             str(TEMPLATES_DIR),
-            "--token-path",
-            str(runtime / "missing_token.json"),
         ]
     )
     captured = capsys.readouterr()
@@ -217,7 +208,7 @@ def test_cli_confirm_expired_token_returns_1_and_redacts(
     assert expired_token not in captured.out
 
 
-def test_cli_confirm_paused_auth_required_exit_2_and_redacts_all_secrets(
+def test_cli_confirm_paused_auth_required_exit_2_and_redacts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -225,28 +216,13 @@ def test_cli_confirm_paused_auth_required_exit_2_and_redacts_all_secrets(
     runtime = tmp_path / ".runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     db_path = runtime / "darui.db"
-    token_file = runtime / "ig_api_token.json"
-    ig_secret = "IGQVJ_SUPER_SECRET_ACCESS_TOKEN_111"
     confirm_secret = "CONFIRM_SECRET_TOKEN_222"
-    expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
-    token_file.write_text(
-        json.dumps(
-            {
-                "access_token": ig_secret,
-                "ig_user_id": "12345",
-                "expires_at_utc": expires,
-            }
-        ),
-        encoding="utf-8",
-    )
 
     async def _raise_auth(*_args: Any, **_kwargs: Any) -> PublishResult:
         raise DaruiError(
             code="PAUSED_AUTH_REQUIRED",
-            field="access_token",
-            message=f"token failed: {ig_secret} and {confirm_secret}",
+            field="session",
+            message=f"session expired: {confirm_secret}",
         )
 
     monkeypatch.setattr("darui.cli.confirm_job", _raise_auth)
@@ -255,27 +231,20 @@ def test_cli_confirm_paused_auth_required_exit_2_and_redacts_all_secrets(
             "confirm",
             "job_auth_1",
             confirm_secret,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
-            "--token-path",
-            str(token_file),
+            *_cli_base_args(tmp_path, runtime, db_path),
         ]
     )
     captured = capsys.readouterr()
     assert rc == 2
     assert "PAUSED_AUTH_REQUIRED" in captured.err
-    assert ig_secret not in captured.err
     assert confirm_secret not in captured.err
     assert "[REDACTED]" in captured.err
 
-    # Also cover PublishResult(status="PAUSED_AUTH_REQUIRED") returning exit code 2
     async def _return_paused(*_args: Any, **_kwargs: Any) -> PublishResult:
         return PublishResult(
             job_id="job_auth_2",
             status="PAUSED_AUTH_REQUIRED",
-            track_used="official_api",
+            track_used="headless_browser",
             ig_media_id=None,
             ig_permalink=None,
             error_code="PAUSED_AUTH_REQUIRED",
@@ -287,12 +256,7 @@ def test_cli_confirm_paused_auth_required_exit_2_and_redacts_all_secrets(
             "confirm",
             "job_auth_2",
             confirm_secret,
-            "--db-path",
-            str(db_path),
-            "--runtime-dir",
-            str(runtime),
-            "--token-path",
-            str(token_file),
+            *_cli_base_args(tmp_path, runtime, db_path),
         ]
     )
     captured2 = capsys.readouterr()

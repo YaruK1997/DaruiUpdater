@@ -344,7 +344,7 @@ def test_ec09_invalid_formats_unknown_fields_and_cross_field_conflicts() -> None
         assert exc_type.value.code == "INVALID_TYPE", f"expected INVALID_TYPE for {field}={bad_val!r}"
 
     # ExecutionOptions strictness
-    opts = validate_execution_options({"dry_run": True, "execution_mode": "official_api"})
+    opts = validate_execution_options({"dry_run": True, "execution_mode": "headless_browser"})
     assert opts.dry_run is True
     assert opts.force_redraft is False
     with pytest.raises(DaruiValidationError) as exc_opts:

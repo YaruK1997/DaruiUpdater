@@ -47,7 +47,7 @@ def test_domain_guard_rejects_subdomain_spoofing() -> None:
     """FR-09: Exact domain matching rejects wildcard subdomains."""
     guard = DomainGuard()
     with pytest.raises(DaruiError) as exc_info:
-        guard.check("https://evil.graph.instagram.com/me")
+        guard.check("https://evil.www.instagram.com/me")
     assert exc_info.value.code == "DOMAIN_NOT_ALLOWED"
 
 
@@ -56,11 +56,11 @@ def test_ac35_ec52_domain_guard_rejects_credentials_http_and_evil_domain() -> No
     guard = DomainGuard()
 
     with pytest.raises(DaruiError) as exc_cred:
-        guard.check("https://user:pass@graph.instagram.com/me")
+        guard.check("https://user:pass@www.instagram.com/me")
     assert exc_cred.value.code == "URL_CREDENTIAL_FORBIDDEN"
 
     with pytest.raises(DaruiError) as exc_scheme:
-        guard.check("http://graph.instagram.com/me")
+        guard.check("http://www.instagram.com/me")
     assert exc_scheme.value.code == "INSECURE_SCHEME_FORBIDDEN"
 
     with pytest.raises(DaruiError) as exc_domain:
@@ -80,7 +80,7 @@ def test_ec50_domain_guard_rejects_empty_or_malformed_url(bad_url: str) -> None:
 def test_ec51_domain_guard_rejects_url_over_2048_chars() -> None:
     """EC-51: URL exceeding 2048 chars raises URL_TOO_LONG."""
     guard = DomainGuard()
-    long_url = "https://graph.instagram.com/" + ("a" * MAX_URL_LENGTH)
+    long_url = "https://www.instagram.com/" + ("a" * MAX_URL_LENGTH)
     with pytest.raises(DaruiError) as exc_info:
         guard.check(long_url)
     assert exc_info.value.code == "URL_TOO_LONG"

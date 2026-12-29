@@ -14,8 +14,6 @@ from darui.core.schemas import ALLOWED_MEDIA_EXTENSIONS, DaruiError
 
 DEFAULT_ALLOWED_DOMAINS: frozenset[str] = frozenset(
     {
-        "graph.instagram.com",
-        "graph.facebook.com",
         "www.instagram.com",
         "i.instagram.com",
         "api.bgm.tv",

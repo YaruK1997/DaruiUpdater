@@ -646,7 +646,7 @@ class ExecutionOptions(_StrictDaruiModel):
     force_redraft: bool = False
     exif_override_reason: str | None = None
     dry_run: bool = False
-    execution_mode: Literal["official_api", "cdp_fallback", "ig_native"] = "official_api"
+    execution_mode: Literal["headless_browser", "ig_native"] = "headless_browser"
 
 
 class BatchMeta(_StrictDaruiModel):
