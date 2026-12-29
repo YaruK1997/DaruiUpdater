@@ -346,6 +346,7 @@ class HelpModal(ModalScreen[None]):
                         "  [S]  IG Search Modal（搜尋並回填 coser_handle，自動去除 @）",
                         "  [E]  編輯當前批次欄位",
                         "  [Ctrl+S] 儲存當前批次草稿（於輸入框內亦可觸發）",
+                        "  [Ctrl+R / F5] 重新整理當前視圖（重掃收件匣／佇列／健康狀態，輸入框內可觸發）",
                         "  [V]  重跑 FR-02~04 校驗並更新預覽與紅綠燈",
                         "  [P]  Stage 產生核可 Token（驗證失敗時阻擋，不寫入 DB）",
                         "  [Q]  切換 Schedule Queue & History 視圖",
@@ -878,6 +879,8 @@ class DaruiApp(App[None]):
         Binding("s", "open_ig_search", "IG搜尋"),
         Binding("e", "focus_edit", "編輯"),
         Binding("ctrl+s", "save_draft", "儲存草稿", priority=True),
+        Binding("ctrl+r", "refresh_current_view", "重新整理", priority=True),
+        Binding("f5", "refresh_current_view", "重新整理", show=False, priority=True),
         Binding("v", "revalidate", "校驗"),
         Binding("p", "stage_current", "Stage"),
         Binding("b", "open_staggered_schedule", "批量排程"),
@@ -1116,8 +1119,9 @@ class DaruiApp(App[None]):
             banner.add_class(level)
         banner.update(redact_secrets(message))
 
-    def refresh_batches(self, *, keep_batch_id: str | None = None) -> None:
+    def refresh_batches(self, *, keep_batch_id: str | None = None) -> bool:
         """Scan ``media_inbox/`` (or load injected batches) and populate the OptionList."""
+        scan_ok = True
         if self._injected_batches is not None:
             self._batches = list(self._injected_batches)
         else:
@@ -1129,6 +1133,7 @@ class DaruiApp(App[None]):
                     calendar_path=self.calendar_path,
                 )
             except DaruiError as exc:
+                scan_ok = False
                 self._batches = []
                 self._set_banner(f"{exc.code}: {exc.message}", level="error")
             else:
@@ -1149,7 +1154,7 @@ class DaruiApp(App[None]):
             )
             self.query_one("#validation-lights", Static).update("無可校驗批次")
             self.query_one("#caption-preview", Static).update("")
-            return
+            return scan_ok
 
         empty_state.add_class("hidden")
         batch_list.remove_class("hidden")
@@ -1166,6 +1171,7 @@ class DaruiApp(App[None]):
         self._selected_batch_idx = target_idx
         batch_list.highlighted = target_idx
         self._load_batch_into_form(self._batches[target_idx])
+        return scan_ok
 
     @property
     def current_batch(self) -> InboxBatch | None:
@@ -1519,6 +1525,22 @@ class DaruiApp(App[None]):
             return
         if draft_path is not None:
             self._set_banner(f"已儲存草稿：{draft_path.name}", level="ok")
+
+    def action_refresh_current_view(self) -> None:
+        """Refresh active view: rescan inbox, reload queue/history, or re-probe health (v0.6.3)."""
+        current_view = self.query_one("#view-switcher", ContentSwitcher).current
+        if current_view == "view-queue":
+            self.refresh_queue_view()
+            self._set_banner("已重新整理佇列與發佈歷史。", level="ok")
+            return
+        if current_view == "view-health":
+            self._refresh_health_view()
+            self._set_banner("已重新整理系統健康狀態。", level="ok")
+            return
+        keep_id = self.current_batch.batch_id if self.current_batch is not None else None
+        ok = self.refresh_batches(keep_batch_id=keep_id)
+        if ok:
+            self._set_banner(f"已重新整理收件匣（{len(self._batches)} 個批次）。", level="ok")
 
     def action_revalidate(self) -> None:
         ok = self._revalidate_current(check_disk=True)
