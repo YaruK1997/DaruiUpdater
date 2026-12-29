@@ -157,3 +157,54 @@ def test_cli_browser_status_and_login(
     assert rc_ok == 0
     assert out_ok["ok"] is True
     assert out_ok["logged_in"] is True
+
+
+def test_cli_health_check_selectors_exit_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """v0.6.2: darui health check-selectors returns 0 (ok), 1 (drift), 2 (auth_required)."""
+    from darui.execution.browser_adapter import SelectorAuditReport, SelectorProbeEntry
+
+    no_settings = str(tmp_path / "no_settings.yaml")
+    rc_off = cli_main(["health", "check-selectors", "--settings", no_settings])
+    out_off = json.loads(capsys.readouterr().out)
+    assert rc_off == 0
+    assert out_off["mode"] == "offline"
+    assert out_off["ok"] is True
+
+    class _AuditStub:
+        def __init__(self, report: SelectorAuditReport) -> None:
+            self._report = report
+
+        async def check_selectors_readonly(self, *, live: bool = False) -> SelectorAuditReport:
+            assert live is True
+            return self._report
+
+    drift_rep = SelectorAuditReport(
+        ok=False,
+        mode="live",
+        selectors_path=Path("config/ig_selectors.yaml"),
+        probes=[SelectorProbeEntry(key="create_button", status="fail", candidate_count=5, detail="missing")],
+        detail="drift",
+    )
+    monkeypatch.setattr("darui.cli._build_browser_adapter", lambda *a, **k: _AuditStub(drift_rep))
+    rc_drift = cli_main(["health", "check-selectors", "--settings", no_settings, "--live"])
+    out_drift = json.loads(capsys.readouterr().out)
+    assert rc_drift == 1
+    assert out_drift["ok"] is False
+
+    auth_rep = SelectorAuditReport(
+        ok=False,
+        mode="live",
+        selectors_path=Path("config/ig_selectors.yaml"),
+        probes=[],
+        auth_required=True,
+        detail="login required",
+    )
+    monkeypatch.setattr("darui.cli._build_browser_adapter", lambda *a, **k: _AuditStub(auth_rep))
+    rc_auth = cli_main(["health", "check-selectors", "--settings", no_settings, "--live"])
+    out_auth = json.loads(capsys.readouterr().out)
+    assert rc_auth == 2
+    assert out_auth["auth_required"] is True

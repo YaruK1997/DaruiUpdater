@@ -425,3 +425,105 @@ async def test_check_session_health_hydration_wait_and_root_login_detection(tmp_
     assert res_no_cookie.ok is False
     assert res_no_cookie.logged_in is False
     assert "sessionid" in res_no_cookie.detail
+
+
+def test_heal_stale_browser_profile_locks(tmp_path: Path) -> None:
+    """v0.6.2: Heal stale Singleton* locks (incl. broken symlink) only when no matching PID lives."""
+    from darui.execution.browser_adapter import heal_stale_browser_profile_locks
+
+    profile_dir = tmp_path / "browser_profile"
+    profile_dir.mkdir(parents=True)
+    lock_file = profile_dir / "SingletonLock"
+    sock_link = profile_dir / "SingletonSocket"
+    cookie_file = profile_dir / "SingletonCookie"
+    lock_file.write_text("stale", encoding="utf-8")
+    sock_link.symlink_to(tmp_path / "nonexistent.sock")
+    cookie_file.write_text("123", encoding="utf-8")
+
+    # 1) Personal Chrome using a different --user-data-dir must NOT block healing our profile.
+    personal_ps = '12345 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir="/Users/yaru/Library/Application Support/Google/Chrome"\n'
+    healed = heal_stale_browser_profile_locks(profile_dir, ps_runner=lambda: personal_ps)
+    assert healed.active_pids == ()
+    assert set(healed.removed_locks) == {"SingletonLock", "SingletonSocket", "SingletonCookie"}
+    assert not lock_file.exists()
+    assert not sock_link.is_symlink()
+    assert not cookie_file.exists()
+
+    # 2) Active PID matching our dedicated profile (even via /private prefix) prevents lock deletion.
+    lock_file.write_text("active", encoding="utf-8")
+    private_path = f"/private{profile_dir.resolve()}" if not str(profile_dir.resolve()).startswith("/private") else str(profile_dir.resolve())
+    active_ps = f"67890 /path/to/chromium --user-data-dir={private_path} --headless=new\n"
+    skipped = heal_stale_browser_profile_locks(profile_dir, ps_runner=lambda: active_ps)
+    assert skipped.active_pids == (67890,)
+    assert skipped.removed_locks == ()
+    assert skipped.skipped_reason == "active_browser_process"
+    assert lock_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_check_selectors_readonly_offline_and_live(tmp_path: Path) -> None:
+    """v0.6.2: Read-only selector audit supports offline, live OK (search_nav), drift, and auth_required."""
+    profile_dir = tmp_path / "profile"
+    adapter_offline = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+    )
+    offline_rep = await adapter_offline.check_selectors_readonly(live=False)
+    assert offline_rep.ok is True
+    assert offline_rep.mode == "offline"
+    assert len(offline_rep.probes) >= 3
+
+    # Live OK: create_button present + search_nav present (search_input drawer closed)
+    ok_page = _FakePage(
+        "https://www.instagram.com/",
+        {
+            'svg[aria-label="New post"]': _FakeLocator(),
+            'a[aria-label="Search"]': _FakeLocator(),
+        },
+        [],
+    )
+    adapter_ok = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        page_factory=lambda: _async_val(ok_page),
+    )
+    ok_rep = await adapter_ok.check_selectors_readonly(
+        live=True, hydration_timeout_seconds=0.05, poll_interval_seconds=0.01
+    )
+    assert ok_rep.ok is True
+    assert ok_rep.auth_required is False
+
+    # Live drift: create_button missing -> fail
+    drift_page = _FakePage(
+        "https://www.instagram.com/",
+        {'a[aria-label="Search"]': _FakeLocator()},
+        [],
+    )
+    adapter_drift = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        page_factory=lambda: _async_val(drift_page),
+    )
+    drift_rep = await adapter_drift.check_selectors_readonly(
+        live=True, hydration_timeout_seconds=0.05, poll_interval_seconds=0.01
+    )
+    assert drift_rep.ok is False
+    by_key = {p.key: p for p in drift_rep.probes}
+    assert by_key["create_button"].status == "fail"
+
+    # Live auth challenge -> auth_required=True
+    auth_page = _FakePage("https://www.instagram.com/accounts/login/", {}, [])
+    adapter_auth = InstagramBrowserAdapter(
+        profile_dir=profile_dir,
+        selectors_path=SELECTORS_PATH,
+        runtime_dir=tmp_path / ".runtime",
+        page_factory=lambda: _async_val(auth_page),
+    )
+    auth_rep = await adapter_auth.check_selectors_readonly(
+        live=True, hydration_timeout_seconds=0.05, poll_interval_seconds=0.01
+    )
+    assert auth_rep.ok is False
+    assert auth_rep.auth_required is True

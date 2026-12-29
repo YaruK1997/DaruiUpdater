@@ -257,6 +257,40 @@ def test_ac16_ec17_exif_date_diff_exceeded_blocks_without_override(tmp_path: Pat
     assert report.blocking_errors[0].field == "01.jpg"
 
 
+@pytest.mark.parametrize(
+    ("event_code", "day_num", "month_abbr", "day", "expected_date", "tag"),
+    [
+        ("CWT75", 1, "Feb.", 13, date(2027, 2, 13), "#cwt75"),
+        ("FF48", 1, "Feb.", 19, date(2027, 2, 19), "#ff48"),
+        ("CWTK52", 2, "Feb.", 21, date(2027, 2, 21), "#cwtk52"),
+        ("CWTT37", 1, "Apr.", 10, date(2027, 4, 10), "#cwtt37"),
+        ("PF46", 2, "May", 16, date(2027, 5, 16), "#pf46"),
+        ("CWT76", 1, "Aug.", 14, date(2027, 8, 14), "#cwt76"),
+    ],
+)
+def test_v062_2027_taiwan_events_calendar(
+    event_code: str,
+    day_num: int,
+    month_abbr: str,
+    day: int,
+    expected_date: date,
+    tag: str,
+) -> None:
+    """v0.6.2: Verify real 2027 Taiwan events exist in config/events_calendar.yaml."""
+    cal_path = Path(__file__).resolve().parents[2] / "config" / "events_calendar.yaml"
+    payload = _payload(
+        year=2027,
+        month_abbr=month_abbr,
+        day=day,
+        event_code=event_code,
+        day_num=day_num,
+    )
+    caption = _caption(["#cosplay", tag])
+    exif = _exif({"01.jpg": expected_date})
+    report = verify_post(payload, caption, exif, calendar_path=cal_path)
+    assert report.passed is True, f"{event_code} failed: {report.blocking_errors}"
+
+
 def test_ac16_ec17_exif_date_diff_exceeded_downgrades_with_override(tmp_path: Path) -> None:
     """AC-16 / EC-17: Non-empty exif_override_reason downgrades error to warning."""
     cal_path = _write_calendar(tmp_path, _BASE_CALENDAR_YAML)

@@ -12,6 +12,7 @@ import datetime as dt
 import logging
 import os
 import re
+import subprocess  # nosec B404
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,42 @@ _EXTRA_AUTH_URL_MARKERS: tuple[str, ...] = ("/accounts/suspended",)
 _DATE_HINT_KEYWORDS: tuple[str, ...] = ("date", "日期")
 _TIME_HINT_KEYWORDS: tuple[str, ...] = ("time", "時間", "時刻")
 _PROFILE_DIR_MODE = 0o700
+_SINGLETON_LOCK_NAMES: tuple[str, ...] = ("SingletonLock", "SingletonSocket", "SingletonCookie")
+_USER_DATA_DIR_RE = re.compile(r"--user-data-dir=(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+_TEXT_ONLY_SELECTOR_KEYS: frozenset[str] = frozenset({"profile_not_found_texts"})
+
+
+@dataclass(frozen=True)
+class ProfileHealReport:
+    """Result returned by ``heal_stale_browser_profile_locks()``."""
+
+    profile_dir: Path
+    active_pids: tuple[int, ...] = ()
+    removed_locks: tuple[str, ...] = ()
+    skipped_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class SelectorProbeEntry:
+    """Single read-only probe entry inside ``SelectorAuditReport``."""
+
+    key: str
+    status: Literal["ok", "warn", "fail"]
+    candidate_count: int
+    matched_selector: str | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class SelectorAuditReport:
+    """Read-only selector health audit report (offline or live headless)."""
+
+    ok: bool
+    mode: Literal["offline", "live"]
+    selectors_path: Path
+    probes: list[SelectorProbeEntry]
+    auth_required: bool = False
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -128,6 +165,103 @@ def _partition_datetime_selectors(selectors: Sequence[str]) -> tuple[list[str], 
         elif any(k in lowered for k in _TIME_HINT_KEYWORDS):
             time_sels.append(sel)
     return (date_sels, time_sels)
+
+
+def load_health_probe_keys(selectors_path: Path | str = DEFAULT_SELECTORS_PATH) -> list[str]:
+    """Load ``health_probe_keys`` list from ``config/ig_selectors.yaml``."""
+    target = Path(selectors_path)
+    if not target.is_file():
+        return []
+    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return []
+    keys = raw.get("health_probe_keys")
+    if not isinstance(keys, list):
+        return []
+    return [str(k).strip() for k in keys if isinstance(k, str) and k.strip()]
+
+
+def _normalize_profile_path(raw: str | Path) -> str:
+    """Normalize path across macOS ``/private`` symlink prefixes for exact comparison."""
+    text = str(Path(raw).expanduser().resolve()).rstrip("/")
+    if text.startswith("/private/"):
+        text = text[len("/private") :]
+    return text or "/"
+
+
+def _default_ps_runner() -> str:
+    """List running processes using a fixed argument vector (no shell)."""
+    proc = subprocess.run(  # nosec B603 B607
+        ["ps", "-ww", "-eo", "pid=,command="],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def heal_stale_browser_profile_locks(
+    profile_dir: Path | str,
+    *,
+    ps_runner: Callable[[], str] | None = None,
+) -> ProfileHealReport:
+    """Remove orphaned Chromium Singleton* lock files ONLY for this dedicated ``profile_dir``."""
+    target = Path(profile_dir)
+    if not target.is_dir():
+        return ProfileHealReport(profile_dir=target, skipped_reason="profile_missing")
+
+    norm_target = _normalize_profile_path(target)
+    runner = ps_runner if ps_runner is not None else _default_ps_runner
+    active_pids: list[int] = []
+    try:
+        ps_output = runner()
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Could not inspect processes for profile lock healing: %s", exc)
+        return ProfileHealReport(profile_dir=target, skipped_reason="ps_unavailable")
+
+    for line in ps_output.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) < 2:
+            continue
+        raw_pid, cmdline = parts
+        if not raw_pid.isdigit():
+            continue
+        match = _USER_DATA_DIR_RE.search(cmdline)
+        if match is None:
+            continue
+        raw_dir = match.group(1) or match.group(2) or match.group(3) or ""
+        if not raw_dir:
+            continue
+        if _normalize_profile_path(raw_dir) == norm_target:
+            active_pids.append(int(raw_pid))
+
+    if active_pids:
+        return ProfileHealReport(
+            profile_dir=target,
+            active_pids=tuple(active_pids),
+            skipped_reason="active_browser_process",
+        )
+
+    removed: list[str] = []
+    for lock_name in _SINGLETON_LOCK_NAMES:
+        lock_path = target / lock_name
+        if os.path.lexists(lock_path):
+            try:
+                lock_path.unlink()
+                removed.append(lock_name)
+                logger.warning("Removed stale Chromium lock file: %s", lock_path)
+            except OSError as exc:
+                logger.warning("Failed to remove stale lock %s: %s", lock_path, exc)
+
+    return ProfileHealReport(
+        profile_dir=target,
+        active_pids=(),
+        removed_locks=tuple(removed),
+    )
 
 
 def _ensure_profile_dir(profile_dir: Path) -> None:
@@ -602,6 +736,7 @@ class InstagramBrowserAdapter:
             )
 
         _ensure_profile_dir(self._profile_dir)
+        heal_stale_browser_profile_locks(self._profile_dir)
         factory = self._get_playwright_factory()
         async with factory() as pw:
             context = await pw.chromium.launch_persistent_context(
@@ -674,6 +809,7 @@ class InstagramBrowserAdapter:
     ) -> BrowserLoginResult:
         """Launch a headed persistent browser so the user can manually log into Instagram."""
         _ensure_profile_dir(self._profile_dir)
+        heal_stale_browser_profile_locks(self._profile_dir)
         home_url = self._domain_guard.check(IG_HOME_URL)
         selectors = self._selectors()
         logged_in_selectors = [
@@ -819,6 +955,7 @@ class InstagramBrowserAdapter:
                     poll_interval_seconds=poll_interval_seconds,
                 )
 
+            heal_stale_browser_profile_locks(self._profile_dir)
             factory = self._get_playwright_factory()
             async with factory() as pw:
                 context = await pw.chromium.launch_persistent_context(
@@ -846,4 +983,246 @@ class InstagramBrowserAdapter:
                 logged_in=False,
                 profile_dir=self._profile_dir,
                 detail=f"無頭瀏覽器探測失敗：{exc}",
+            )
+
+    async def _probe_selectors_on_page(
+        self,
+        page: Any,
+        *,
+        home_url: str,
+        selectors: dict[str, list[str]],
+        keys: Sequence[str],
+        hydration_timeout_seconds: float,
+        poll_interval_seconds: float,
+    ) -> SelectorAuditReport:
+        if "instagram.com" not in str(getattr(page, "url", "") or ""):
+            await page.goto(
+                home_url,
+                wait_until="domcontentloaded",
+                timeout=self._action_timeout_ms,
+            )
+
+        logged_in_markers = [
+            *selectors.get("create_button", ()),
+            *selectors.get("search_nav", ()),
+        ]
+        deadline = asyncio.get_running_loop().time() + max(0.0, float(hydration_timeout_seconds))
+        interval = max(0.01, float(poll_interval_seconds))
+        while True:
+            if await detect_auth_required_page(page):
+                return SelectorAuditReport(
+                    ok=False,
+                    mode="live",
+                    selectors_path=self._selectors_path,
+                    probes=[],
+                    auth_required=True,
+                    detail="Session 已失效或需要登入驗證，請先執行：darui browser login",
+                )
+            if await self._find_first_visible(page, logged_in_markers) is not None:
+                break
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(interval, remaining))
+
+        probes: list[SelectorProbeEntry] = []
+        for key in keys:
+            candidates = selectors.get(key, [])
+            if not candidates:
+                probes.append(
+                    SelectorProbeEntry(
+                        key=key,
+                        status="fail",
+                        candidate_count=0,
+                        detail="config/ig_selectors.yaml 缺少候選清單",
+                    )
+                )
+                continue
+            if key in _TEXT_ONLY_SELECTOR_KEYS:
+                probes.append(
+                    SelectorProbeEntry(
+                        key=key,
+                        status="ok",
+                        candidate_count=len(candidates),
+                        detail="文字比對規則已載入",
+                    )
+                )
+                continue
+
+            matched: str | None = None
+            for sel in candidates:
+                try:
+                    if await page.locator(sel).first.count() > 0:
+                        matched = sel
+                        break
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.debug("Read-only selector probe error (%s): %s", sel, exc)
+
+            if matched is not None:
+                probes.append(
+                    SelectorProbeEntry(
+                        key=key,
+                        status="ok",
+                        candidate_count=len(candidates),
+                        matched_selector=matched,
+                        detail="唯讀探測命中",
+                    )
+                )
+                continue
+
+            if key == "search_input":
+                nav_match: str | None = None
+                for sel in selectors.get("search_nav", []):
+                    try:
+                        if await page.locator(sel).first.count() > 0:
+                            nav_match = sel
+                            break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.debug("Read-only search_nav probe error (%s): %s", sel, exc)
+                if nav_match is not None:
+                    probes.append(
+                        SelectorProbeEntry(
+                            key=key,
+                            status="ok",
+                            candidate_count=len(candidates),
+                            matched_selector=nav_match,
+                            detail="首頁搜尋入口 (search_nav) 正常（未展開抽屜）",
+                        )
+                    )
+                else:
+                    probes.append(
+                        SelectorProbeEntry(
+                            key=key,
+                            status="warn",
+                            candidate_count=len(candidates),
+                            detail="未命中 search_input 或 search_nav，請確認語系或 selector 是否漂移",
+                        )
+                    )
+            elif key == "create_button":
+                probes.append(
+                    SelectorProbeEntry(
+                        key=key,
+                        status="fail",
+                        candidate_count=len(candidates),
+                        detail="未命中 create_button（疑似 IG 側欄改版漂移）",
+                    )
+                )
+            else:
+                probes.append(
+                    SelectorProbeEntry(
+                        key=key,
+                        status="warn",
+                        candidate_count=len(candidates),
+                        detail="即時頁面未命中候選 selector",
+                    )
+                )
+
+        ok = all(p.status == "ok" for p in probes)
+        detail = "Selector 唯讀巡檢通過" if ok else "偵測到 Selector 漂移或缺失"
+        return SelectorAuditReport(
+            ok=ok,
+            mode="live",
+            selectors_path=self._selectors_path,
+            probes=probes,
+            auth_required=False,
+            detail=detail,
+        )
+
+    async def check_selectors_readonly(
+        self,
+        *,
+        live: bool = False,
+        probe_keys: Sequence[str] | None = None,
+        hydration_timeout_seconds: float = 8.0,
+        poll_interval_seconds: float = 0.5,
+    ) -> SelectorAuditReport:
+        """Read-only selector health audit (0 clicks, 0 writes) in offline or live headless mode."""
+        selectors = self._selectors()
+        keys = list(probe_keys) if probe_keys is not None else load_health_probe_keys(self._selectors_path)
+        if not keys:
+            return SelectorAuditReport(
+                ok=False,
+                mode="live" if live else "offline",
+                selectors_path=self._selectors_path,
+                probes=[],
+                detail="找不到 health_probe_keys",
+            )
+
+        if not live:
+            probes: list[SelectorProbeEntry] = []
+            for key in keys:
+                candidates = selectors.get(key, [])
+                if candidates:
+                    probes.append(
+                        SelectorProbeEntry(
+                            key=key,
+                            status="ok",
+                            candidate_count=len(candidates),
+                            detail=f"已載入 {len(candidates)} 組候選 selector",
+                        )
+                    )
+                else:
+                    probes.append(
+                        SelectorProbeEntry(
+                            key=key,
+                            status="fail",
+                            candidate_count=0,
+                            detail="候選 selector 清單為空",
+                        )
+                    )
+            ok = all(p.status == "ok" for p in probes)
+            return SelectorAuditReport(
+                ok=ok,
+                mode="offline",
+                selectors_path=self._selectors_path,
+                probes=probes,
+                detail="離線設定檢查通過" if ok else "離線設定缺少關鍵 selector",
+            )
+
+        home_url = self._domain_guard.check(IG_HOME_URL)
+        try:
+            if self._page_factory is not None:
+                page = await self._page_factory()
+                return await self._probe_selectors_on_page(
+                    page,
+                    home_url=home_url,
+                    selectors=selectors,
+                    keys=keys,
+                    hydration_timeout_seconds=hydration_timeout_seconds,
+                    poll_interval_seconds=poll_interval_seconds,
+                )
+
+            _ensure_profile_dir(self._profile_dir)
+            heal_stale_browser_profile_locks(self._profile_dir)
+            factory = self._get_playwright_factory()
+            async with factory() as pw:
+                context = await pw.chromium.launch_persistent_context(
+                    user_data_dir=str(self._profile_dir),
+                    channel="chromium",
+                    headless=self._headless,
+                    viewport={"width": self._viewport_width, "height": self._viewport_height},
+                )
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    return await self._probe_selectors_on_page(
+                        page,
+                        home_url=home_url,
+                        selectors=selectors,
+                        keys=keys,
+                        hydration_timeout_seconds=hydration_timeout_seconds,
+                        poll_interval_seconds=poll_interval_seconds,
+                    )
+                finally:
+                    await context.close()
+        except Exception as exc:
+            return SelectorAuditReport(
+                ok=False,
+                mode="live",
+                selectors_path=self._selectors_path,
+                probes=[],
+                detail=f"Selector 即時巡檢失敗：{exc}",
             )
